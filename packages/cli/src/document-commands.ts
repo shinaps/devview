@@ -166,7 +166,7 @@ const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 async function publish(
   files: string[],
   out?: string,
-  { quiet = false, write = true, pr = false, site }: { quiet?: boolean; write?: boolean; pr?: boolean; site?: string } = {},
+  { quiet = false, write = true, pr = false }: { quiet?: boolean; write?: boolean; pr?: boolean } = {},
 ): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
@@ -187,7 +187,7 @@ async function publish(
     return problems.length ? undefined : vs[0].spec
   }
   const { buildHtml } = await import("./delivery.js")
-  const built = await buildHtml(vs, files, includeLinkIcons, site)
+  const built = await buildHtml(vs, files, includeLinkIcons)
   if ("problems" in built) {
     for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)
     return
@@ -196,7 +196,7 @@ async function publish(
   const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
   const { writeOut } = await import("./image.js")
   if (pr) {
-    if (vs.length !== 1 || vs[0].spec?.pages?.length) {
+    if (vs.length !== 1 || vs[0].spec?.pages?.length || vs[0].spec?.layout?.pages.length || vs[0].spec?.layout?.items.length) {
       console.error("PR用には1ページの文書を指定してください。")
       return
     }

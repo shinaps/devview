@@ -1,7 +1,7 @@
 import type { Loaded, Model } from "@/lib/model"
 import { GitHubLink, NavLabel, pageLink } from "./ReaderFrame"
 import { ChevronRight, FileText, Moon, Search, Sun } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { cn, docScroller, theme as currentTheme } from "@/lib/utils"
 import { storage } from "../lib/storage"
 import { focusHeading, JUMP_EVENT, jumpToHeading } from "../lib/doc"
@@ -96,23 +96,23 @@ function PageTree({ heads }: { heads: DocHeading[] }) {
   )
 }
 
-export function TopBar({ onSearch }: { onSearch: () => void }) {
+export function TopBar({ onSearch, navigation, search, example }: { onSearch: () => void; navigation?: ReactNode; search?: ReactNode; example?: string | null }) {
   const data = useSpecData()
-  const { specs, currentId, openSpec, guide, model } = data
+  const { specs, currentId, openSpec, model } = data
   const canSwitch = specs.length > 1
   const mac = isMac()
   return (
     <>
-      {guide && (
+      {data.backLink && (
         <a href="?" className="text-sm font-medium underline underline-offset-4">
-          {guide.title}
+          {data.backLink}
         </a>
       )}
       {canSwitch && (
         <PickMenu
           label="文書を切り替える"
           data-specs={specs.length}
-          iconOnly={!!model.page}
+          iconOnly={!!model.page || !!navigation}
           icon={FileText}
           value={currentId}
           onPick={openSpec}
@@ -124,25 +124,28 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
         />
       )}
       {/* 文書名は一度だけ。子ページではパンくずの先頭を、最初のページでは切り替えボタンの題を使う。 */}
-      {model.page && <Breadcrumb />}
-      {!canSwitch && !model.page && (
+      {navigation ?? (model.page && <Breadcrumb />)}
+      {!navigation && !canSwitch && !model.page && (
         <span className="min-w-0 flex-1 py-2 text-sm font-semibold wrap-anywhere [word-break:auto-phrase] @max-[26rem]/bar:order-last @max-[26rem]/bar:basis-full @max-[26rem]/bar:pt-0">
           {model.spec.feature.title}
         </span>
       )}
-      <div className="ml-auto flex flex-none items-center gap-1">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground @max-[46rem]/bar:w-8 @max-[46rem]/bar:justify-center @max-[46rem]/bar:p-0"
-          aria-label="検索"
-          onClick={onSearch}
-        >
-          <Search aria-hidden="true" />
-          <span className="@max-[46rem]/bar:hidden">検索</span>
-          <Kbd className="ml-auto @max-[46rem]/bar:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
-        </Button>
-        <ReaderActions data={data} />
+      {search}
+      <div className={cn("flex flex-none items-center gap-1", !search && "ml-auto")}>
+        {!search && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-52 justify-start gap-2 font-normal text-faint hover:text-muted-foreground @max-[46rem]/bar:w-8 @max-[46rem]/bar:justify-center @max-[46rem]/bar:p-0"
+            aria-label="検索"
+            onClick={onSearch}
+          >
+            <Search aria-hidden="true" />
+            <span className="@max-[46rem]/bar:hidden">検索</span>
+            <Kbd className="ml-auto @max-[46rem]/bar:hidden">{mac ? "⌘" : "Ctrl"} K</Kbd>
+          </Button>
+        )}
+        <ReaderActions data={data} example={example} />
       </div>
     </>
   )
@@ -205,7 +208,7 @@ function Breadcrumb() {
  * スクロールの位置からは別の見出しが光る)。読み手が自分でスクロールし始めたら、位置から決める光らせ方に戻す。
  * heads は本文の見出しの id を決めた outline そのもの(Shell が文書ごとに1度作る。別に作ると描くたびに文書を読み直す)
  */
-function Toc({ heads, nested = false }: { heads: DocHeading[]; nested?: boolean }) {
+export function Toc({ heads, nested = false }: { heads: DocHeading[]; nested?: boolean }) {
   const [active, setActive] = useState(0)
   const nav = useRef<HTMLElement>(null)
   const key = heads.map((h) => h.id).join("\n")

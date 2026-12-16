@@ -60,11 +60,9 @@ export function pageUrl(page: string, id?: string, data?: Pick<Loaded, "currentI
   // 文書を切り替えた直後は履歴への反映より先にリンクが描画される。別タブにも表示中の文書を渡す。
   if (data && (data.specs.length > 1 || data.guide || url.searchParams.has("doc"))) {
     url.searchParams.set("doc", data.currentId)
-    if (data.guide) {
-      url.searchParams.delete("part")
-      url.searchParams.delete("example")
-    }
   }
+  url.searchParams.delete("part")
+  url.searchParams.delete("example")
   if (page) url.searchParams.set("page", page)
   else url.searchParams.delete("page")
   url.hash = id ? `#${id}` : ""
@@ -72,7 +70,10 @@ export function pageUrl(page: string, id?: string, data?: Pick<Loaded, "currentI
 }
 
 /** URL の ?page=(なければ最初のページ "") */
-export const urlPage = () => new URL(location.href).searchParams.get("page") ?? ""
+export const urlPage = () => {
+  const params = new URL(location.href).searchParams
+  return params.get("page") ?? params.get("part") ?? ""
+}
 
 /** 「戻る」「進む」で着いた項目の、覚えている本文のスクロールの位置 */
 export const placeTop = (state: unknown): number | undefined => placeOf(state)?.top
@@ -119,6 +120,8 @@ export const renderedRef = (id: string) => document.querySelector(`main [data-re
 
 export function readerUrl(reader: string, page: string, id?: string) {
   const url = new URL(reader, location.href)
+  url.searchParams.delete("part")
+  url.searchParams.delete("example")
   if (page) url.searchParams.set("page", page)
   url.hash = id ?? ""
   return url.href

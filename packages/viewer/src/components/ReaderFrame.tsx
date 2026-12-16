@@ -60,11 +60,11 @@ function Drawer({ nav, close }: { nav: ReactNode; close: () => void }) {
   )
 }
 
-export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: ReactNode; toolbar: ReactNode; children: ReactNode; guide?: boolean }) {
+export function ReaderFrame({ nav, toolbar, children }: { nav?: ReactNode; toolbar: ReactNode; children: ReactNode }) {
   const reading = useReadingWidth()
   const [open, setOpen] = useState(false)
   const sidebarId = useId()
-  const key = guide ? "devview:guide-sidebar" : "devview:page-sidebar"
+  const key = "devview:page-sidebar"
   const [mode, setMode] = useState(() => storage.getItem(key))
   const collapsed = mode === "closed" || mode === "wide"
   const changeMode = (value: "closed" | "open" | "wide") => {
@@ -110,12 +110,8 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
       {nav && open && <Drawer nav={nav} close={() => setOpen(false)} />}
       {/* 左の余白とナビを合わせた幅。16rem のナビと左右計5rem の本文余白を含めて中央に置く。 */}
       <div
-        style={
-          guide
-            ? undefined
-            : ({ "--reading-width": nav && mode === "wide" ? "100%" : reading.width + "rem", "--reading-left": !nav || expanded ? "0px" : "auto" } as React.CSSProperties)
-        }
-        className={cn("mx-auto flex min-h-0 w-full flex-1 print:block", guide && "max-w-[1500px]")}
+        style={{ "--reading-width": nav && mode === "wide" ? "100%" : reading.width + "rem", "--reading-left": !nav || expanded ? "0px" : "auto" } as React.CSSProperties}
+        className="mx-auto flex min-h-0 w-full flex-1 print:block"
       >
         {nav && (
           <aside
@@ -124,18 +120,17 @@ export function ReaderFrame({ nav, toolbar, children, guide = false }: { nav?: R
             inert={collapsed}
             className={cn(
               "relative hidden shrink-0 overflow-clip lg:block print:hidden",
-              guide && "motion-safe:transition-[width,visibility] motion-safe:duration-200 motion-safe:ease-out",
-              collapsed ? "invisible w-0" : guide ? "w-60" : "w-[max(16rem,calc((100%_-_var(--reading-width)_+_11rem)/2))]",
+              collapsed ? "invisible w-0" : "w-[max(16rem,calc((100%_-_var(--reading-width)_+_11rem)/2))]",
             )}
           >
             {/* 開閉中もメニューの列幅を固定し、ラベルの折り返しやスクロール位置の変化を防ぐ。 */}
-            <div className={cn("absolute inset-y-0 right-0 flex flex-col pt-6", guide ? "w-60 border-r border-line" : "w-64")}>
+            <div className="absolute inset-y-0 right-0 flex w-64 flex-col pt-6">
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">{!open && nav}</div>
             </div>
           </aside>
         )}
-        {!guide && !nav && <div className="hidden shrink-0 lg:block lg:w-[max(0px,calc((100%_-_var(--reading-width)_-_5rem)/2))] print:hidden" />}
-        {!guide && (!nav || expanded) && (
+        {!nav && <div className="hidden shrink-0 lg:block lg:w-[max(0px,calc((100%_-_var(--reading-width)_-_5rem)/2))] print:hidden" />}
+        {(!nav || expanded) && (
           <ReadingWidth
             {...reading}
             onExpand={

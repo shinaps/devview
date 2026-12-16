@@ -22,7 +22,7 @@ const DONE_MS = 1200
 const TIP = "保存"
 export const imageSaveLabel = (model: Model) => (model.pages.length <= 1 ? "ページを画像で保存" : inFrame() ? "全ページの画像を表示" : "全ページを画像で保存（ZIP）")
 export function htmlSaveLabel({ guide, source, specs }: Pick<Loaded, "guide" | "source" | "specs">) {
-  if (guide) return "ガイド全体を HTML で保存"
+  if (guide && specs.length > 1 && source === "embedded") return "全文書を HTML で保存"
   if (specs.length === 1) return "文書を HTML で保存"
   return source === "embedded" ? `全${specs.length}文書を HTML で保存` : "この文書を HTML で保存"
 }

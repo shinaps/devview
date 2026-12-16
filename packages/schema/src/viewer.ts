@@ -1,4 +1,3 @@
-import type { Guide } from "./site.js"
 import type { DocBlock, Spec, Validation } from "./index.js"
 
 export type Report = { title: string; dark: boolean; blocks: Extract<DocBlock, { type: "chart" | "stats" | "trace" }>[] }
@@ -27,7 +26,7 @@ export type ViewerResources<Grammar> = {
   icons: Record<string, string>
   linkIcons: Record<string, string>
 }
-export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[]; guide?: Guide }
+export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[] }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
 
 /** 一覧と本文は同じ時点のもの。接続までに保存が挟まったら revision の違いで検知する。 */

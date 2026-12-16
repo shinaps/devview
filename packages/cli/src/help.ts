@@ -46,9 +46,9 @@ ${links}`,
   [
     "publish",
     "文書を単一の HTML に保存",
-    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr | --site site.json]
+    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr]
 
---site はサイト定義に従い、ナビゲーション、カード、タブ、検索を含む HTML を作ります。文書は ID で参照します。
+同名の JSON に layout を書くと、ページにナビゲーション、カード、タブ、見本一覧を追加できます。
 
 --pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。select・deck・directory は本文直下に置いてください。操作デモは各状態の画像を用意してください。
 

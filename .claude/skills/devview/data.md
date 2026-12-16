@@ -10,13 +10,13 @@
 - 文章は日本語で短く。`summary` と `desc` は1文、`label` は短い動詞句。決めていないことは `questions`、決めたことと理由は本文に書く。
 - 既存の `impacts` は図との関連を保持するために使う。既存のデータ・ほかの処理・費用・利用者の体験に波及するもの。`when` と `then` は具体的に1文ずつ、`targets` にはきっかけ側と受ける側の両方。わかれば `scope`・`reversible`(`yes` / `partial` / `no`)と理由の `reversibleWhy`・`cost` も。
 
-### サイトの構成
+### ページの構成
 
-`devview publish weekly.md --site site.json -o index.html`。定義は文書データと別の場所に置く。渡した文書の全内容を含むため、公開対象だけを指定。例は `catalog.md` の「ページ」。文書は通常どおり check し、構成は publish で検証する。
+`weekly.md` の本文に `weekly.json` の `layout` を追加。先頭ページは `layout.nav`、`layout.sections` で構成し、`check`・`serve`・`publish` は通常どおり。例は `catalog.md` の「ページ」。公開対象だけを指定する。
 
-- サイトは `title` と `pages`。各ページは一意の `key`（トップは空文字）、`title`、任意の `nav`（上部の表示名）・`group`（左の分類）。本文は `document`（指定した文書の ID）または `source`（短い Markdown）。
+- 追加ページは `layout.pages`。各ページは一意の `key`（トップは空文字）、`title`、任意の `nav`（上部の表示名）・`group`（左の分類）。本文は `document`（指定した文書の ID）または `source`（短い Markdown）。
 - `sections` は上から順に配置。`type` が `cards`・`actions`・`links` なら `links: [{ "to": "ページのキー" }]`。文書全体の `doc:weekly` と外部 HTTPS はリンクに `title` も付ける。`tabs` は1ページに1組で、各タブに `key`、`title`、`source` か `preview`（見本のキー）。`markdown` は `source` を指定。
-- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、サイト直下に `items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。
+- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。
 
 ### 実装レビューのデータ
 

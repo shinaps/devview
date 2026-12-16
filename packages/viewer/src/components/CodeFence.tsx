@@ -151,13 +151,13 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
       data-capture-busy={busy || undefined}
       className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !wrap && "border border-line")}
     >
-      {/* 右端は空ける(部品を大きく見るボタンが、指を載せたときに右上の縁に出る)。比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
+      {/* 比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
       <div
         className={cn(
           "flex items-center justify-end gap-2",
           wrap
             ? "absolute top-1 right-1 z-[1] rounded-md bg-soft opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 has-[[data-copy-status]:not(:empty)]:opacity-100"
-            : "min-h-9 border-b border-line py-1 pr-11 pl-3",
+            : "min-h-9 border-b border-line py-1 pr-1 pl-3",
         )}
       >
         <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
@@ -165,13 +165,14 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
         </span>
         <Button
           variant="ghost"
-          size="sm"
+          size="icon-sm"
+          aria-label="コピー"
+          title="コピー"
           data-copy-code
-          className="h-7 gap-1.5 px-2 text-sm font-normal text-muted-foreground hover:text-ink print:hidden"
+          className="size-7 text-muted-foreground hover:text-ink print:hidden"
           onClick={() => void copy(whole, 0, raw.length - 1)}
         >
           {notice?.result === "ok" && notice.line === undefined ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
-          コピー
         </Button>
       </div>
       <pre className={cn("py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]", !wrap && "overflow-x-auto")}>

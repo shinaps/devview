@@ -19,7 +19,7 @@ export function withDocumentData(template: string, data: string): string {
   return template.replace(specTag, () => `<script type="application/json" id="spec">${data}</script>`)
 }
 
-export function guideHtml(template: string, data: string, site: { title: string; description?: string } = JSON.parse(data).guide) {
+export function guideHtml(template: string, data: string, site: { title: string; description?: string } = JSON.parse(data).specs[0].spec.layout) {
   const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
   const page = template.replace("<title>devview</title>", () => `<title>${escape(site.title)}</title><meta name="description" content="${escape(site.description ?? "")}">`)
   return withDocumentData(page, data)

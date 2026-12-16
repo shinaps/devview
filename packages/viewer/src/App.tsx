@@ -1,3 +1,4 @@
+import { usePageNavigation } from "./guide/usePageNavigation"
 import { AnswerSession, answerKey } from "./doc/Answers"
 import { ReaderFrame } from "./components/ReaderFrame"
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -16,6 +17,7 @@ function Shell() {
   const data = useSpecData()
   const { model } = data
   const heads = useMemo(() => outline(model), [model])
+  const links = usePageNavigation(heads)
   const navigation = model.pages.length > 1 || heads.filter(inToc).length > 1
   const [palette, setPalette] = useState(false)
   // 検索を開く前にフォーカスのあった所。Esc で閉じたらそこへ戻す(開いた後では、フォーカスはもう検索の入力欄に移っている)
@@ -27,7 +29,7 @@ function Shell() {
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || links.search) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         setPalette((o) => {
@@ -38,18 +40,26 @@ function Shell() {
     }
     addEventListener("keydown", on)
     return () => removeEventListener("keydown", on)
-  }, [])
+  }, [links.search])
 
   return (
     <AnswerSession key={JSON.stringify([answerKey(data), model.spec.feature.id, model.spec.questions])}>
-      <div className="flex h-full flex-col max-md:h-auto print:block print:h-auto">
+      <div onClick={links.onClick} className={"flex h-full flex-col print:block print:h-auto" + (links.content ? "" : " max-md:h-auto")}>
         <SkipLinks />
-        <ReaderFrame nav={navigation ? <PageNav heads={heads} /> : null} toolbar={<TopBar onSearch={openPalette} />}>
+        <ReaderFrame
+          nav={links.nav || (navigation && !links.content ? <PageNav heads={heads} /> : null)}
+          toolbar={<TopBar onSearch={openPalette} navigation={links.navigation} search={links.field} example={links.example} />}
+        >
           <CopyMenu>
             <SectionMenu>
               {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
-              <main className="min-h-0 min-w-0 flex-1 overflow-auto max-md:overflow-visible print:overflow-visible">
-                <Doc heads={heads} />
+              <main
+                ref={links.main}
+                tabIndex={links.content ? -1 : undefined}
+                onScrollEnd={links.onScrollEnd}
+                className={"min-h-0 min-w-0 flex-1 overflow-auto print:overflow-visible" + (links.content ? " outline-none" : " max-md:overflow-visible")}
+              >
+                <Doc heads={heads}>{links.content}</Doc>
               </main>
             </SectionMenu>
           </CopyMenu>

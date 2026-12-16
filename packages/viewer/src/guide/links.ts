@@ -1,6 +1,12 @@
 import type { Guide } from "@shinaps/devview-schema"
-export const partURL = (part: string, example?: string) =>
-  part ? "?part=" + encodeURIComponent(part) + (example ? "&example=" + encodeURIComponent(example) : "") : example ? "?example=" + encodeURIComponent(example) : "?"
+export function partURL(part: string, example?: string) {
+  const doc = typeof location === "undefined" ? null : new URL(location.href).searchParams.get("doc")
+  const params = new URLSearchParams()
+  if (doc) params.set("doc", doc)
+  if (part || doc) params.set("part", part)
+  if (example) params.set("example", example)
+  return "?" + params.toString()
+}
 
 // 旧ガイドをブックマークした人と、同じ名前で検索した人を同じ見本へ案内する。
 

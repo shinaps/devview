@@ -1,4 +1,5 @@
 export * from "./site.js"
+import { layout, parseSite } from "./site.js"
 import { z } from "zod"
 import { SERIES_COLORS, takeBarColor, type BarColor, BARE_ID, hasKey, maskInlineCode, PLAIN_NUMBER, SERIES_UNIT, stripInlineCode } from "./basics.ts"
 export * from "./basics.ts"
@@ -834,6 +835,7 @@ export const Spec = z.object({
   views: doc(z.array(View), "段階に添付する図。手順(steps)・コンポーネント(components)の attach で添付し、本文では [[V-n]] でも押せる").default([]),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
+  layout: internal(layout.optional()),
   doc: internal(Text.optional()),
   // 最初のページ(doc)のほかのページ。<id>.<page>.md に書き、CLI が読み込んでここに入れる(id は <page>、title は「# 題」、なければ <page>)
   pages: internal(z.array(z.object({ id: Id, title: Text, doc: Text })).optional()),
@@ -2742,7 +2744,13 @@ export function pageOrder(spec: Spec) {
   const drills = drillPages(spec)
   const parents = parentIds(spec)
   const places = pagePlacements(spec)
+  // 明示したページとカードのリンクも、本文リンクと同じように続きのページへ導く。
+  const declared = spec.layout?.pages ?? []
   const next = (k: number) => [
+    ...(k === 0 ? declared.filter((p) => ids.has(p.key)).map((p) => p.key) : []),
+    ...(declared.find((p) => p.key === pages[k].id)?.sections ?? (k === 0 ? spec.layout?.sections : undefined) ?? []).flatMap((block) =>
+      ("links" in block ? block.links : block.type === "tabs" ? block.tabs.flatMap((t) => (t.link ? [t.link] : [])) : []).map((x) => x.to).filter((to) => ids.has(to)),
+    ),
     ...docLinks(blocks[k]).flatMap((l) => {
       const t = pageLink(spec.feature.id, l.href)
       return t && ids.has(t.page) ? [t.page] : []
@@ -3292,6 +3300,13 @@ export function validate(raw: unknown): Validation {
   if (spec.doc !== undefined) spec.doc = pages[0].doc
   const blocks = byPage.flat()
   const errors: Issue[] = [...removed]
+  if (spec.layout) {
+    try {
+      parseSite(spec.layout, undefined, spec.feature.title, spec.pages)
+    } catch (error) {
+      errors.push({ path: "layout", message: (error as Error).message })
+    }
+  }
   const warnings: Issue[] = []
   const comps = new Set(spec.components.map((c) => c.id))
   const zones = new Set(spec.zones.map((z) => z.id))

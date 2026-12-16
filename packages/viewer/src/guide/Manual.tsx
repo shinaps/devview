@@ -105,12 +105,21 @@ function Tabs({ tabs, guide, part, example }: { tabs: Extract<GuideSection, { ty
 
 export function Manual({ page, guide, example }: { page: GuidePage; guide: Guide; example?: string }) {
   return (
-    <div data-site-page className={"@container mx-auto [overflow-wrap:anywhere] " + (page.key ? "max-w-4xl space-y-7" : "max-w-5xl space-y-9")}>
+    <div data-site-page className="@container space-y-7 [overflow-wrap:anywhere]">
       <div>
         <h1 className={"font-semibold tracking-tight " + (page.key ? "text-xl" : "text-stat")}>{page.heading ?? page.title}</h1>
         {page.description && <p className="mt-3 text-base leading-relaxed text-muted-foreground">{page.description}</p>}
       </div>
+      {page.document && !page.source && <p role="alert">参照先「{page.document}」を読み込めません。両方の文書を含むフォルダを開いてください。</p>}
       {page.source && <DocExample source={page.source} />}
+      <Sections page={page} guide={guide} example={example} />
+    </div>
+  )
+}
+
+export function Sections({ page, guide, example }: { page: GuidePage; guide: Guide; example?: string }) {
+  return (
+    <>
       {page.sections?.map((block, i) => (
         <section key={i}>
           {block.title && <h2 className="mb-4 text-lg font-semibold">{block.title}</h2>}
@@ -137,6 +146,6 @@ export function Manual({ page, guide, example }: { page: GuidePage; guide: Guide
           )}
         </section>
       ))}
-    </div>
+    </>
   )
 }

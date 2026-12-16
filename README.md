@@ -92,12 +92,12 @@ devview serve
 - 文書は使い捨てです。`check` は必要に応じて Git のグローバル除外設定に `.devview/` を追加します。
 - 出力時に外部リンク先からアイコンを取得します。通信を避けるには `DEVVIEW_LINK_ICONS=0` を設定します。
 
-## ドキュメントサイトを作る
+## 文書の構成を変える
 
-[サイトの作成](https://shinaps.github.io/devview/?part=site)では、文書にカード、タブ、見本一覧、横断検索を付けます。公式サイトと同じコマンドで [受注ガイド](catalog/site) を単一の HTML にできます。
+[ページの構成](https://shinaps.github.io/devview/?part=site)では、文書にカード、タブ、見本一覧、横断検索を付けます。公式サイトと同じコマンドで [受注ガイド](catalog/site) を単一の HTML にできます。
 
 ```sh
-bunx @shinaps/devview publish catalog/site/weekly.md --site catalog/site/site.json -o index.html
+bunx @shinaps/devview publish catalog/site/weekly.md -o index.html
 ```
 
 ## バッチから画像を作る

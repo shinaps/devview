@@ -236,21 +236,21 @@ A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, \quad \det A = 1 \cdot 4 - 2 \
 [最初のページに戻る](catalog.md)
 ````
 
-サイトとしてまとめる場合は、次の定義を site.json に保存し、`devview publish weekly.md --site site.json -o index.html` で書き出します。トップのカードから週次報告へ移動し、タブで表示を切り替えられます。
+週次報告 weekly.md の本文にタブとカードを追加する例です。次の内容を weekly.json に書き、`devview publish weekly.md -o index.html` で書き出します。
 
 ````markdown
 {
-  "title": "受注ガイド",
-  "pages": [
-    { "key": "", "title": "概要", "nav": "概要", "sections": [
-      { "type": "cards", "links": [{ "to": "weekly" }] },
+  "layout": {
+    "nav": "週次報告",
+    "sections": [
       { "type": "tabs", "tabs": [
         { "key": "orders", "title": "注文", "source": "昼の注文が増えました。" },
         { "key": "staff", "title": "人員", "source": "昼の受付を1人増やします。" }
-      ]}
-    ]},
-    { "key": "weekly", "title": "週次報告", "nav": "週次報告", "document": "weekly" }
-  ]
+      ]},
+      { "type": "cards", "links": [{ "to": "retry" }] }
+    ],
+    "pages": [{ "key": "retry", "title": "再処理", "nav": "再処理", "source": "再送前に決済の状態を確認します。" }]
+  }
 }
 ````
 

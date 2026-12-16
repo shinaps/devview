@@ -1,3 +1,4 @@
+import { Sections } from "../guide/Manual"
 import { Deck, Directory } from "./Collection"
 import { AnswerSession, AnswerBox, Choice, useQuestionVisible } from "./Answers"
 import { Live } from "./Live"
@@ -107,24 +108,22 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
   )
 }
 
-export function Doc({ heads }: { heads: DocHeading[] }) {
+export function Doc({ heads, children }: { heads: DocHeading[]; children?: ReactNode }) {
   const { model } = useSpecData()
   const f = model.spec.feature
   const sub = model.page ? model.pages.find((p) => p.id === model.page) : undefined
   // タブの題は文書の題にする(どの文書でも「devview」だと、複数の文書を開いたときに区別できない)
   useEffect(() => {
-    document.title = `${sub ? `${sub.title} — ${f.title}` : f.title} — devview`
-  }, [f.title, sub])
+    if (!children) document.title = `${sub ? `${sub.title} — ${f.title}` : f.title} — devview`
+  }, [f.title, sub, children])
   return (
     // 大きく見る画面で選んだ図の向きは、文書ごとに覚える
     <OrientKeyCtx value={`devview:orient:${f.id}`}>
       <div className="@container/doc">
         <div data-doc-grid className="grid px-10 pt-9 pb-24 max-md:px-4 max-md:pt-5 max-md:pb-12 print:p-0">
-          <Column>
-            <DocContent heads={heads} />
-          </Column>
+          <Column>{children ?? <DocContent heads={heads} />}</Column>
         </div>
-        <ViewHost body={(v) => <ViewBody view={v} />} />
+        {!children && <ViewHost body={(v) => <ViewBody view={v} />} />}
       </div>
     </OrientKeyCtx>
   )
@@ -132,7 +131,8 @@ export function Doc({ heads }: { heads: DocHeading[] }) {
 
 export function DocContent({ heads }: { heads: DocHeading[] }) {
   const staged = useContext(StagedCtx) !== null
-  const { model } = useSpecData()
+  const { model, guide } = useSpecData()
+  const sectionPage = guide?.pages.find((p) => p.key === model.page)
   const f = model.spec.feature
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
@@ -169,6 +169,11 @@ export function DocContent({ heads }: { heads: DocHeading[] }) {
         </DocPlanCtx>
         {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
         {auto.end && <Assumptions end id={idsOf("end")[0]} />}
+        {guide && sectionPage?.sections && (
+          <div className="@container mt-7 space-y-7">
+            <Sections key={model.page} page={sectionPage} guide={guide} example={new URL(location.href).searchParams.get("example") ?? undefined} />
+          </div>
+        )}
       </article>
     </>
   )

@@ -9126,7 +9126,12 @@ async function checkGuide() {
     await page.goForward()
     await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
     await page.setViewportSize({ width: 390, height: 520 })
-    await main.evaluate((el) => (el.scrollTop = 80))
+    // 余白・フォントで変わるスクロール範囲に収まる位置から検索する。
+    const reading = await main.evaluate((el) => {
+      el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2)
+      return el.scrollTop
+    })
+    if (!reading) failures.push("[部品ガイド] 読み位置を検証できない")
     await search.fill("flow")
     await search.press("Enter")
     await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
@@ -9134,7 +9139,7 @@ async function checkGuide() {
     await page.locator('main a[href="?part=flow"]').waitFor()
     if ((await search.inputValue()) !== "flow") failures.push("[部品ガイド] 同じ部品を選ぶと検索結果に戻れない")
     await search.press("Escape")
-    if (!(await until(() => main.evaluate((el) => el.scrollTop === 80)))) failures.push("[部品ガイド] 元の見本の位置を復元できない")
+    if (!(await until(() => main.evaluate((el, pos) => el.scrollTop === pos, reading)))) failures.push("[部品ガイド] 元の見本の位置を復元できない")
     await page.goForward()
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 0)))) failures.push("[部品ガイド] 同じ見本の履歴で位置を混同している")
     await search.fill("操作デモ")

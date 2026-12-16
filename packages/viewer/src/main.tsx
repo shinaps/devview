@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client"
 import { ImageBrightnessProvider } from "./components/ImageBrightness"
 import { App } from "./App"
 import { captureApi } from "./lib/capture"
-import { GuideSite } from "./guide/GuideSite"
 import { mountReport } from "./doc/Report"
 import { initialSpec } from "./lib/load"
 import { highlightInWorker } from "./lib/highlight"
@@ -29,7 +28,9 @@ else
     await new Promise((r) => setTimeout(r))
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
-        <ImageBrightnessProvider>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</ImageBrightnessProvider>
+        <ImageBrightnessProvider>
+          <App initial={initial} />
+        </ImageBrightnessProvider>
       </StrictMode>,
     )
   })

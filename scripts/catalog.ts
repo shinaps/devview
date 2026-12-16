@@ -293,8 +293,7 @@ try {
   writeFileSync(md, process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
   // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
   // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
-  const definition = join(dir, "site.json")
-  if (!process.argv.includes("--flat")) writeFileSync(definition, JSON.stringify(officialSite(catalogItems(parts))))
+  if (!process.argv.includes("--flat")) writeFileSync(file, JSON.stringify({ ...spec, layout: officialSite(catalogItems(parts)) }))
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
   execFileSync(
     process.execPath,
@@ -303,9 +302,7 @@ try {
       "publish",
       file,
       join(root, "examples/infra-multicloud.json"),
-      ...(process.argv.includes("--flat")
-        ? []
-        : ["--site", definition, join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
+      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
       "-o",
       out,
     ],

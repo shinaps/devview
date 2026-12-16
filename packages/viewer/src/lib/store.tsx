@@ -15,6 +15,7 @@ interface DataStore extends Loaded {
   openSpec: (id: string) => void
   /** いま描いているページ(最初のページは "")。model はこのページを描く中身(pageModel) */
   page: string
+  route: string
   /** ページを替える(描き替えるだけ。履歴と着地は UIProvider の openPage が受け持つ) */
   setPage: (page: string) => void
 }
@@ -82,7 +83,7 @@ const NO_CHANGE: ReadonlySet<string> = new Set()
 const ChangedCtx = createContext<ReadonlySet<string>>(NO_CHANGE)
 const UICtx = createContext<UIStore | null>(null)
 
-export function SpecProvider({ initial, reader, children }: { initial: Loaded; reader?: string; children: ReactNode }) {
+export function SpecProvider({ initial, children }: { initial: Loaded; children: ReactNode }) {
   const [page, setPage] = useState(urlPage)
   const { data, openSpec, changed, failed, retry, restoreDocument } = useDocuments(initial, setPage)
   // 開いている文書を URL の ?doc= に出す(読み直し・共有・ブックマークで同じ文書を開く)。文書が1つなら URL を飾らない。
@@ -90,7 +91,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
   const key = data.specs.length ? documentKey(data) : undefined
   const shownKey = useRef(key)
   useEffect(() => {
-    if (!key) return
+    if (!key || (data.guide && !new URL(location.href).searchParams.has("doc"))) return
     const switched = shownKey.current !== undefined && shownKey.current !== key
     shownKey.current = key
     const url = new URL(location.href)
@@ -106,11 +107,18 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
     } catch {
       /* サンドボックスの枠や file:// では URL を書き換えられない。表示はそのまま続ける */
     }
-  }, [key, data.currentId, data.specs.length])
+  }, [key, data.currentId, data.specs.length, data.guide])
 
   // ない名前のページ(URL を手で書いた・ページを消した)は最初のページを描く
   const shown = data.model.pages.some((p) => p.id === page) ? page : ""
-  const value = useMemo<DataStore>(() => ({ ...data, model: pageModel(data.model, shown), openSpec, failed, retry, page: shown, setPage }), [data, shown, openSpec, failed, retry])
+  const target = data.guide?.pages.find((p) => p.key === page)
+  const content = data.model.spec.layout?.pages.find((p) => p.key === page)
+  const preview = !!data.guide && (content?.source || target?.document || target?.gallery || (!data.model.pages.some((p) => p.id === page) && !!page))
+  const reader = preview ? "?doc=" + encodeURIComponent(target?.document ?? data.currentId) : undefined
+  const value = useMemo<DataStore>(
+    () => ({ ...data, route: page, model: pageModel(data.model, shown), openSpec, failed, retry, page: shown, setPage }),
+    [data, page, shown, openSpec, failed, retry],
+  )
   return (
     <DataCtx.Provider value={value}>
       <ChangedCtx.Provider value={changed}>
@@ -129,7 +137,7 @@ export function SpecProvider({ initial, reader, children }: { initial: Loaded; r
 
 function UIProvider({ reader, children, restoreDocument }: { reader?: string; children: ReactNode; restoreDocument: (page: string) => boolean }) {
   const [focus, setFocus] = useState<UIStore["focus"]>(null)
-  const { model, page, setPage, currentId } = useSpecData()
+  const { model, page, setPage, currentId, guide } = useSpecData()
   // 同じファイルでも一覧での id は変わり得るので、履歴には表示中の id を使う
   const now = useRef({ model, page, id: currentId })
   useEffect(() => {
@@ -293,28 +301,30 @@ function UIProvider({ reader, children, restoreDocument }: { reader?: string; ch
     // 部品だけを見る画面と全文の読書位置を混ぜない。見本にないリンク先は全文で開く。
     // 「戻る」「進む」: 位置を覚えている項目ならそこへすぐ移る。覚えていなければ # の行き先へ(履歴は積まない)
     const onPop = (e: PopStateEvent) => {
-      if (restoreDocument(now.current.page) || onPageMove(e.state)) return
+      if (restoreDocument(now.current.page)) return
+      if (guide) {
+        setPage(urlPage())
+        if (location.hash) onHash()
+        return
+      }
+      if (onPageMove(e.state)) return
       if (!restorePlace(e.state) && isOurPlace(e.state)) onHash()
     }
     // # だけが変わったとき(手で書き換えた・# のリンク)。履歴を行き来したときも popstate の後に来るので、ビューアの項目なら popstate で済んでいる
     const onHashChange = () => {
       if (!isOurPlace(history.state)) onHash()
     }
-    if (reader) {
-      onHash()
-      addEventListener("hashchange", onHashChange)
-      return () => removeEventListener("hashchange", onHashChange)
-    }
-    onOpen()
-    const unwatch = watchPlaces((top) => rememberSpot(now.current.id, docSig(now.current.model), now.current.page, top))
+    if (guide) onHash()
+    else onOpen()
+    const unwatch = guide ? undefined : watchPlaces((top) => rememberSpot(now.current.id, docSig(now.current.model), now.current.page, top))
     addEventListener("popstate", onPop)
     addEventListener("hashchange", onHashChange)
     return () => {
-      unwatch()
+      unwatch?.()
       removeEventListener("popstate", onPop)
       removeEventListener("hashchange", onHashChange)
     }
-  }, [reader, restoreDocument])
+  }, [guide, restoreDocument, setPage])
 
   const back = memory.length ? (model.pages.find((p) => p.id === memory.at(-1)!.page)?.title ?? null) : null
   const value = useMemo<UIStore>(() => ({ reader, go, focus, openPage, back, goBack }), [reader, go, focus, openPage, back, goBack])
@@ -424,6 +434,12 @@ export function ScopedSpec({ spec, children }: { spec: Spec; children: ReactNode
   // 組み立てた中身は spec だけから決める(外の文脈が接続の切り替えなどで変わっても、新しい中身を作らない。作ると図の配置がやり直される)
   const model = useMemo(() => scopedModel(spec), [spec])
   return <ScopedModel model={model}>{children}</ScopedModel>
+}
+
+// 見本から本文への参照だけを元の文書へ向ける。読み込み・更新の購読は親と共有する。
+export function PreviewScope({ data, children }: { data: Loaded; children: ReactNode }) {
+  const outer = useSpecData()
+  return <DataCtx.Provider value={{ ...outer, ...data }}>{children}</DataCtx.Provider>
 }
 
 export function ScopedModel({ model, children }: { model: Model; children: ReactNode }) {

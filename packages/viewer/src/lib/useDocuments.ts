@@ -80,7 +80,7 @@ export function useDocuments(initial: Loaded, setPage: (page: string) => void) {
   const retry = useCallback(() => void reload(), [reload])
   const restoreDocument = useCallback(
     (page: string) => {
-      const id = new URL(location.href).searchParams.get("doc")
+      const id = new URL(location.href).searchParams.get("doc") ?? (current.current.source === "embedded" ? current.current.specs[0]?.id : undefined)
       if (!id) return false
       const visible = current.current
       if (!visible.specs.some((s) => s.id === id)) {

@@ -123,7 +123,7 @@ await writeFile("orders.png", image)`,
     },
     {
       key: "site",
-      title: "サイトの作成",
+      title: "ページの構成",
       parent: "start",
       group: "使い方",
       description: "ナビゲーションと検索付きの HTML を作る",
@@ -132,7 +132,9 @@ await writeFile("orders.png", image)`,
         .slice(1)
         .join("\n")
         .replace(/^\[weekly\.md\].*$/m, () =>
-          ["### weekly.md", "````markdown\n" + read("catalog/site/weekly.md") + "\n````", "### site.json", "````json\n" + read("catalog/site/site.json") + "\n````"].join("\n\n"),
+          ["### weekly.md", "````markdown\n" + read("catalog/site/weekly.md") + "\n````", "### weekly.json", "````json\n" + read("catalog/site/weekly.json") + "\n````"].join(
+            "\n\n",
+          ),
         ),
     },
     { key: "examples", title: "作例", description: "設計・実装レビュー・運用手順の文書を開く" },
@@ -215,7 +217,7 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
     title: "概要",
     heading: "DevView",
     nav: "概要",
-    description: "設計やレビューを、図表を操作できる HTML に。集計結果は画像にして共有できます。",
+    source: "設計やレビューを、図表を操作できる HTML に。集計結果は画像にして共有できます。",
     sections: [
       { type: "actions", links: links("start", "components") },
       {

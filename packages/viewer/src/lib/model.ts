@@ -262,6 +262,8 @@ export interface Loaded {
   answerScope?: string
   hear?: boolean
   guide?: Guide
+  backLink?: string
+  linkedDocument?: (id: string) => Loaded | undefined
   model: Model
   validation: Validation
   /** どこから読んだか: serve の API / 埋め込み / 同梱サンプル */
