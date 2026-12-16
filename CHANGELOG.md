@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.80.0
+
 - `devview publish weekly.md --site site.json -o index.html` で、ナビゲーション、カード、タブ、見本一覧、横断検索を備えたサイトを単一の HTML にまとめられます。公式サイトも同じ仕組みで生成しています。[受注ガイドの作成例](https://shinaps.github.io/devview/?part=site)を追加しました。
 
 ## 0.79.0
