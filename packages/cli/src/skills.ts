@@ -4,7 +4,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { REPO } from "./viewer.js"
 
-const names = ["devview", "devview-review"]
+const names = ["devview", "devview-review", "devview-pr"]
 const source = (name: string) => join(REPO, ".claude/skills", name, "SKILL.md")
 
 // bunx のキャッシュは消えるのでリンクや絶対パスを登録しない。起動時に同じ版の手順と CLI を見つける。
@@ -24,7 +24,7 @@ ${marker}
 
 export function skillCommand(command: string, args: string[]) {
   if (command === "skill") {
-    if (args.length !== 1 || !names.includes(args[0])) throw new Error(`使い方: ${latestCommand} skill devview|devview-review`)
+    if (args.length !== 1 || !names.includes(args[0])) throw new Error(`使い方: ${latestCommand} skill devview|devview-review|devview-pr`)
     console.log(source(args[0]))
     return
   }

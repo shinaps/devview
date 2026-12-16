@@ -25,7 +25,7 @@ targets=("devview")
 dirs=("$HOME/.claude/skills" "$HOME/.agents/skills")
 if [ -n "${DEVVIEW_SKILLS_DIR:-}" ]; then dirs=("$DEVVIEW_SKILLS_DIR"); fi
 for dir in "${dirs[@]}"; do
-  for skill in devview devview-review; do
+  for skill in devview devview-review devview-pr; do
     links+=("$dir/$skill")
     targets+=(".claude/skills/$skill")
   done
@@ -41,7 +41,7 @@ for i in "${!links[@]}"; do
   fi
 done
 if [ -e "$root/current" ] && [ ! -L "$root/current" ]; then echo "$root/current が既にあります" >&2; exit 1; fi
-for skill in devview devview-review; do
+for skill in devview devview-review devview-pr; do
   test -f "$stage/app/.claude/skills/$skill/SKILL.md"
   test -f "$stage/app/.claude/skills/$skill/catalog.md"
 done

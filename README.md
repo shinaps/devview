@@ -22,7 +22,7 @@ bunx --bun skills add shinaps/devview -g -a claude-code codex
 
 ```sh
 bunx --bun skills check -g
-bunx --bun skills update -g devview devview-review
+bunx --bun skills update -g devview devview-review devview-pr
 ```
 
 Skills CLI と DevView の起動コマンドは npm から取得します。ログインは不要です。
@@ -67,9 +67,12 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 ```text
 /devview このブランチの変更を実装レビューにまとめて
 /devview-review .devview/review.md をレビューして
+/devview-pr <PRのURL> の変更を調べて資料を添付して
 ```
 
 [devview](.claude/skills/devview/SKILL.md) は文書を作って表示します。[devview-review](.claude/skills/devview-review/SKILL.md) は既存の文書を読み、内容と見せ方の改善点を返します。
+
+[devview-pr](.claude/skills/devview-pr/SKILL.md) は既存の PR を調査し、依頼された場合だけ GitHub の Artifacts に資料を添付します。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
 
 ## CLI で文書を作る
 

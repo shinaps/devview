@@ -40,6 +40,7 @@ link() {
 link packages/cli/bin/devview.js "$bin_dir/devview"
 link .claude/skills/devview "$skills_dir/devview"
 link .claude/skills/devview-review "$skills_dir/devview-review"
+link .claude/skills/devview-pr "$skills_dir/devview-pr"
 
 # 前の名前(specview・design-spec・devview-design・devview-doctor)のリンクは、devview の前身を指すものだけ外す(利用者が置いた別物は触らない)
 for old in "$bin_dir/specview:packages/cli/bin/specview.js" "$skills_dir/design-spec:.claude/skills/design-spec" "$skills_dir/devview-design:.claude/skills/devview-design" "$skills_dir/devview-doctor:.claude/skills/devview-doctor"; do

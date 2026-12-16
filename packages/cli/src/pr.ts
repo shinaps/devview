@@ -1,0 +1,27 @@
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { documentData } from "./html.js"
+
+export function attachReport(url: string, path: string, base: string, head: string) {
+  // リポジトリ外からも実行できるようにし、gh のブランチ名による暗黙の PR 選択を避ける。
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url)) throw new Error("GitHub の PR URL を指定してください。")
+  const html = readFileSync(path, "utf8")
+  JSON.parse(documentData(html))
+  const revision = () => JSON.parse(execFileSync("gh", ["pr", "view", url, "--json", "baseRefOid,headRefOid"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }))
+  const matches = () => {
+    const pr = revision()
+    return pr.headRefOid === head && pr.baseRefOid === base
+  }
+  if (!matches()) throw new Error("PR の base または head が分析時と異なります。再分析してください。")
+  // 確認済みの HTML だけを送る。送信中の push でも新しい head に古い資料を関連付けない。
+  try {
+    execFileSync("gh", ["pr-artifact", "publish", url, "--name", "DevView", "--commit", head, "--type", "embedded_html", "--body-file", "-"], {
+      input: html,
+      stdio: ["pipe", "inherit", "inherit"],
+    })
+    if (matches()) return
+  } catch {
+    throw new Error("投稿結果を確認できません。再送前に gh pr-artifact list で履歴を確認してください。")
+  }
+  throw new Error("投稿中に PR が更新されました。添付先は " + head + " です。再分析してください。")
+}

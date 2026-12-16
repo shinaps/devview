@@ -99,7 +99,7 @@ if (resume) {
   // 次の変更を書く「次の版」の見出しは残す(なくすと、次の変更の書き場所がなくなり書き忘れる)
   writeFileSync("CHANGELOG.md", log.replace("## 次の版\n", `## 次の版\n\n## ${next}\n`))
 
-  const skills = ["devview", "devview-review"].map((s) => `.claude/skills/${s}/SKILL.md`)
+  const skills = ["devview", "devview-review", "devview-pr"].map((s) => `.claude/skills/${s}/SKILL.md`)
   try {
     run("bun", ["run", "skill"])
     // 出す版は全部の確かめで見る(普段の verify は速い確かめで、埋め込みの枠や構成図の全部の幅を外している)

@@ -7,6 +7,14 @@ const links = `DEVVIEW_PREVIEWS=1  preview のURLとOGP画像を取得（既定�
 
 // 説明を求めたときは、文書の読み込みやサーバーの起動、アイコン取得より先に終了する。
 const commands: [name: string, purpose: string, usage: string][] = [
+  [
+    "pr",
+    "確認済み HTML を GitHub PR に添付",
+    `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA>
+
+分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
+同じ投稿者の DevView を更新します。HTML の全内容が PR の閲覧者に共有されます。`,
+  ],
   ["recipe", "開発時間・コードの構成・変更の集中を可視化", recipeHelp],
   [
     "catalog",
@@ -86,7 +94,7 @@ Azure の規約を読んで同意した場合だけ --accept azure を指定し�
 ]
 if (bunx) {
   commands.push(["setup", "従来の方法でスキルを登録（移行用）", `${cli} setup`])
-  commands.push(["skill", "スキルの手順のパスを表示", `${cli} skill devview|devview-review`])
+  commands.push(["skill", "スキルの手順のパスを表示", `${cli} skill devview|devview-review|devview-pr`])
 }
 
 export const help = [

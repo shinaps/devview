@@ -41,6 +41,22 @@ switch (cmd) {
   case "-v":
     console.log(VERSION)
     process.exit(0)
+  case "pr": {
+    const base = flag("--base", "SHA")
+    const head = flag("--head", "SHA")
+    if (!base || !head || args.length !== 2) {
+      console.error(usage)
+      process.exit(1)
+    }
+    try {
+      const { attachReport } = await import("./pr.js")
+      attachReport(args[0], args[1], base, head)
+    } catch (e) {
+      console.error((e as Error).message)
+      process.exit(1)
+    }
+    break
+  }
   case "recipe": {
     if (!args.length || (args.length === 1 && args[0] === "--list")) {
       console.log(usage)
