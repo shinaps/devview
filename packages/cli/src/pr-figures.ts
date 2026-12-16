@@ -113,13 +113,6 @@ export async function figure(part: Locator) {
     const columns = rows.shift()?.slice(1) ?? []
     const series = el.querySelector("[data-series-index]") && columns.length > 1 ? columns : []
     const bars = Array.from(el.querySelectorAll("[data-wf-bar]"))
-    // 同じ名前に複数の行き先があれば推測しない。リンクは本文でも読めるまま残す。
-    const sources = new Map<string, string>()
-    for (const a of el.closest("article")?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []) {
-      if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\/.+#L\d+(-L\d+)?$/i.test(a.href)) continue
-      const key = a.textContent?.trim() ?? ""
-      sources.set(key, sources.has(key) && sources.get(key) !== a.href ? "" : a.href)
-    }
     const hits = Array.from(el.querySelectorAll<HTMLElement>(".react-flow__node-comp,[data-chart-hit],[data-wf-bar]")).flatMap((node) => {
       const rect = node.getBoundingClientRect()
       const row = rows[node.dataset.chartHit === undefined ? bars.indexOf(node) : Number(node.dataset.chartHit)]
@@ -130,11 +123,9 @@ export async function figure(part: Locator) {
         : []
       const label = row ? [row[0], ...columns.map((name, i) => name + " " + row[i + 1])].join("  ·  ") : [node.innerText?.trim(), ...links].filter(Boolean).join("  ·  ")
       if (!label || !rect.width || !rect.height) return []
-      const key = row?.[0] ?? node.innerText?.trim().split("\n")[0]
       return [
         {
           label,
-          source: sources.get(key),
           x: ((rect.left - left) * 100) / width,
           y: ((rect.top - top) * 100) / height,
           w: (rect.width * 100) / width,
@@ -178,19 +169,13 @@ export async function figure(part: Locator) {
   const buttons =
     vector?.hits
       .map(
-        ({ label, source, x, y, w, h }) =>
-          `<button ${source ? `data-source="${escapeText(source)}" title="コードを表示"` : ""} aria-label="${escapeText(label)}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" onfocus="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onmouseenter="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onclick="this.focus()"></button>`,
+        ({ label, x, y, w, h }) =>
+          `<button aria-label="${escapeText(label)}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" onfocus="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onmouseenter="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onclick="this.focus()"></button>`,
       )
       .join("") ?? ""
   // SVGは画像のまま、固定した属性の数値だけを切り替える。系列ごとの画像複製を避ける。
   const filter = vector?.series.length
     ? `<select aria-label="強調する系列" onchange="const img=this.closest('figure').querySelector('img');img.src='data:image/svg+xml;base64,'+btoa(atob(img.getAttribute('src').split(',')[1]).replace(/data-focus=&quot;[0-9]*&quot;/,'data-focus=&quot;'+this.value+'&quot;'))"><option value="">全系列</option>${vector.series.map((name, i) => `<option value="${i}">${escapeText(name)}</option>`).join("")}</select>`
     : ""
-  const source = vector?.hits.some((hit) => hit.source)
-    ? `<div class="source" hidden><a target="_blank" rel="noopener noreferrer"></a><input readonly aria-label="コードのURL" onclick="this.select()" onfocus="this.select()"></div>`
-    : ""
-  const select = source
-    ? `onclick="const hit=event.target.closest('button[data-source]');const link=this.closest('figure').querySelector('.source');link.hidden=!hit;if(!hit)return;const a=link.firstElementChild;a.href=hit.dataset.source;a.textContent=a.pathname.split('/').slice(5).join('/')+a.hash;link.lastElementChild.value=a.href"`
-    : ""
-  return `<figure class="inspect"><div class="tools">${filter}${zoomToggle}</div><div class="scroll"><div class="canvas" ${select}>${image}${buttons}</div></div>${photo?.caption ? `<figcaption>${escapeText(photo.caption)}</figcaption>` : ""}${source}${buttons ? "<output></output>" : ""}</figure>`
+  return `<figure class="inspect"><div class="tools">${filter}${zoomToggle}</div><div class="scroll"><div class="canvas">${image}${buttons}</div></div>${photo?.caption ? `<figcaption>${escapeText(photo.caption)}</figcaption>` : ""}${buttons ? "<output></output>" : ""}</figure>`
 }

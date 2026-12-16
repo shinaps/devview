@@ -20,8 +20,6 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
 .inspect .tools{flex-wrap:wrap}
 .inspect:has(.wide:checked){position:fixed;inset:0;z-index:10;margin:0;padding:1rem;overflow:auto;background:Canvas;color:CanvasText}
 body:has(.wide:checked){overflow:hidden}
-.source input{display:block;width:100%;box-sizing:border-box;padding:.4rem}
-.canvas [data-source]:after{content:"↗";position:absolute;top:0;right:0;color:white;background:#1658bd;border-radius:4px;padding:0 .2rem}
 .toc{position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;padding:.5rem 0}
 .toc select{font:inherit;max-width:100%}
 main>section{scroll-margin-top:5rem}

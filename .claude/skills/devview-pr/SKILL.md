@@ -19,7 +19,7 @@ owner/repo と番号は https://github.com/owner/repo/pull/番号 に直す。
 ## 資料を作る
 
 - plan の reports を資料単位、suggestions を候補にする。partial なら不足分を調べる。差分と実測を照合し、根拠のない節を省く。独立した資料だけ別名で作り、小さな変更は1件にまとめる。
-- review は reviewMap のディレクトリ別件数を手がかりに、実際の依存関係を追って読む順序と影響を図にする。行数を重要度とみなさない。code-tour は select の各項目に判断理由とSHA付きの行リンクを本文で置く。構成図の要素名やグラフの行名と同じ名前で本文に `[要素名](https://github.com/owner/repo/blob/完全なSHA/path#L10-L20)` を一意に置くと、図から行のURLを参照できる。
+- review は reviewMap のディレクトリ別件数を手がかりに、実際の依存関係を追って読む順序と影響を図にする。行数を重要度とみなさない。code-tour は select の各項目に判断理由とSHA付きの行リンクを本文で置く。
 - architecture は select の変更前後に同じ ID を使った構成図、必要なら手順図を添える。performance は単位・回数を揃え、差と変化率は stats、各回は chart、同じ起点の前後と遅い区間は trace にまとめる。
 - visual-diff は compare の左右に同寸法の画像を1枚ずつ置く。差分の強調は目視の補助。注釈付き画像は単独で置く。簡易デモは信頼できる React・Vue 等を通常版で操作し、確認した状態の画像を select に操作順に並べる。画像であることを明記。select・deck・directory は本文直下で使う。
 
