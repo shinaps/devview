@@ -1,10 +1,10 @@
-import { installSkills, updateSkills, latestCommand, splitTitle, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
-import { ArrowUpRight, Check, CircleAlert, ChevronRight, Copy } from "lucide-react"
+import { latestCommand, splitTitle, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { Check, CircleAlert, ChevronRight, Copy } from "lucide-react"
 import { useEffect, useState } from "react"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
 import { copyText } from "@/lib/clipboard"
-import { movedExample, partURL, review } from "./links"
+import { movedExample, partURL, rememberExample } from "./links"
 
 function CopyButton({ value }: { value: string }) {
   const [state, set] = useState<"idle" | "ok" | "error">("idle")
@@ -33,52 +33,13 @@ function Command({ text }: { text: string }) {
   )
 }
 
-export function Start() {
-  return (
-    <div className="max-w-3xl space-y-9 text-base leading-relaxed">
-      <h1 className="text-xl font-semibold">はじめに</h1>
-      <p>DevView は、設計やレビューの文書を図や表が動く HTML に変換します。</p>
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">インストール</h2>
-        <p>
-          macOS・Linux /{" "}
-          <a className="underline underline-offset-4" href="https://bun.com">
-            Bun
-          </a>{" "}
-          1.4 以上 / Git
-        </p>
-        <Command text={installSkills} />
-      </section>
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">更新</h2>
-        <Command text={updateSkills} />
-      </section>
-      <section className="space-y-4">
-        <h2 className="text-lg font-semibold">使い方</h2>
-        <p>Claude Code か Codex で新しいセッションを開き、「このプロジェクトを図解して」と伝えます。</p>
-        <a href={review} className={buttonVariants({ variant: "outline" })}>
-          実装レビューの例
-          <ArrowUpRight />
-        </a>
-      </section>
-    </div>
-  )
-}
-
 export function Detail({ item, example }: { item: GuideItem; example?: string }) {
   const stages = (item.key === "flow" || item.key === "gantt") && movedExample("stage-views")
-  const pick = (name: string) => {
-    // 見本を何度切り替えても「戻る」は直前の部品や検索結果へ戻す。前の図の #ID は引き継がない。
-    try {
-      history.replaceState(history.state, "", partURL(item.key, name))
-    } catch {
-      // 埋め込み先が履歴の変更を許可しない場合も見本は選べる。
-    }
-  }
+  const pick = (name: string) => rememberExample(item.key, name)
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-faint">
-        <a data-guide href="?" className="hover:text-ink">
+        <a data-guide href="?part=components" className="hover:text-ink">
           部品一覧
         </a>
         <ChevronRight className="size-3.5" />
@@ -105,8 +66,8 @@ export function RecipePage({ recipe }: { recipe: GuideRecipe }) {
       <h1 className="mb-5 text-xl font-semibold tracking-tight">{recipe.title}</h1>
       <Command text={latestCommand + " recipe " + recipe.key} />
       <div className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground">
-        <a data-guide className="underline underline-offset-4" href="?part=start">
-          インストール
+        <a data-guide className="underline underline-offset-4" href="?part=cli">
+          CLI の使い方
         </a>
         {recipe.key === "layers" && (
           <a className="underline underline-offset-4" href="?doc=serve">

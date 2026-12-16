@@ -1,12 +1,12 @@
 # devview
 
-設計や実装レビューを、図や差分を交えた Markdown でまとめ、ブラウザで読める単一の HTML に書き出します。
+設計や実装レビューを図や差分を交えた HTML にまとめます。TypeScript から集計結果を PNG や WebP に書き出すこともできます。
 
-## [部品ガイドを開く ↗](https://shinaps.github.io/devview/)
+## [DevView ドキュメント ↗](https://shinaps.github.io/devview/)
 
-[![DevView の部品ガイド。図や表の表示例を選んで試せます](docs/guide.png)](https://shinaps.github.io/devview/)
+[![DevView の部品ガイド。図や表の表示例を選んで試せます](docs/guide.png)](https://shinaps.github.io/devview/?part=components)
 
-[使い方](https://shinaps.github.io/devview/?part=start) · [React・Vue の操作デモ](https://shinaps.github.io/devview/?part=live) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
+[部品一覧](https://shinaps.github.io/devview/?part=components) · [ライブラリ](https://shinaps.github.io/devview/?part=library) · [使い方](https://shinaps.github.io/devview/?part=start) · [React・Vue の操作デモ](https://shinaps.github.io/devview/?part=live) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
 
 ## エージェント向け: インストール手順
 

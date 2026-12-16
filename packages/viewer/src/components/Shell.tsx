@@ -104,7 +104,7 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   return (
     <>
       {guide && (
-        <a href="?" className="text-sm font-medium underline underline-offset-4">
+        <a href="?part=components" className="text-sm font-medium underline underline-offset-4">
           部品一覧
         </a>
       )}

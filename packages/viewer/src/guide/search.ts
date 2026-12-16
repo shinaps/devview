@@ -1,8 +1,8 @@
-import { movedExample } from "./links"
-import { parseDoc, type Guide, type GuideItem, type GuideRecipe } from "@shinaps/devview-schema"
+import { movedExample, examples, demos } from "./links"
+import { parseDoc, type Guide, type GuideItem, type GuidePage, type GuideRecipe } from "@shinaps/devview-schema"
 import { searchText } from "../lib/searchText"
 
-export type GuideResult = (GuideItem & { example?: string }) | GuideRecipe
+export type GuideResult = (GuideItem & { example?: string }) | GuideRecipe | GuidePage
 
 const normalize = (text: string) => searchText(text).trim()
 
@@ -26,9 +26,17 @@ function examplesOf(entry: GuideItem) {
 
 // 本文の正規化はガイドを開いたときに一度だけ行う。
 export function guideSearch(guide: Guide) {
-  const index = [...guide.items, ...guide.recipes].map((entry) => {
+  const pages: GuidePage[] = guide.pages
+    ? [
+        { kind: "page", key: "", title: "概要", description: "DevView の表示例", source: demos.map(([, label]) => label).join(" ") },
+        { kind: "page", key: "components", title: "部品一覧", description: "図表や文章の見本", source: "カタログ" },
+        ...guide.pages.map((page) => (page.key === "examples" ? { ...page, source: examples.flat().join(" ") } : page)),
+      ]
+    : []
+  const index = [...guide.items, ...guide.recipes, ...pages].map((entry) => {
     const title = "name" in entry ? entry.name : entry.title
-    const detail = "name" in entry ? [entry.use, entry.group, entry.how, entry.body] : ["分析レシピ recipe", entry.description]
+    const detail =
+      "name" in entry ? [entry.use, entry.group, entry.how, entry.body] : "kind" in entry ? [entry.description, entry.source] : ["分析レシピ recipe", entry.description]
     let examples: ReturnType<typeof examplesOf> | undefined
     const match = (terms: string[]) => {
       if (!terms.length || !("name" in entry)) return
@@ -61,4 +69,22 @@ export function guideSearch(guide: Guide) {
     if (!destination || (words[1] && !destination.name.includes(words[1]))) return results
     return [destination.hit, ...results.filter((x) => x.key !== moved.part)]
   }
+}
+
+export function previewSource(item: GuideItem) {
+  // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
+  const [first, second] = parseDoc(item.body)
+  return first?.type === "select" && !first.presentation && first.items.length > 1 && item.key !== "select"
+    ? item.body
+        .split("\n")
+        .slice(first.items[0].line, first.items[1].line - 1)
+        .join("\n")
+        .trimEnd()
+    : second
+      ? item.body
+          .split("\n")
+          .slice(0, second.line - 1)
+          .join("\n")
+          .trimEnd()
+      : item.body
 }

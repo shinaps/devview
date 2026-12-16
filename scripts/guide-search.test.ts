@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { guidePages } from "./guide-pages.ts"
 import { guideSearch } from "../packages/viewer/src/guide/search.ts"
 import { readFileSync } from "node:fs"
 import { catalogItems } from "./catalog-doc.ts"
@@ -16,6 +17,15 @@ test("部品とレシピを横断し、本文に登場する語より名前・�
   expect(search("  ")).toEqual([item, api])
   const byTime = guideSearch({ items: [{ ...item, key: "timeline" }], recipes: [recipe] })
   expect(byTime("time ＴＩＭＥ")).toEqual(byTime("time"))
+})
+
+test("使い方は本文でも探せ、検索を消すと部品だけに戻る", () => {
+  const search = guideSearch({ items: [], recipes: [], pages: guidePages() })
+  expect(search("createRenderer Node.js")[0]).toMatchObject({ key: "library" })
+  expect(search("注文と決済")[0]).toMatchObject({ key: "examples" })
+  expect(search("部品一覧")[0]).toMatchObject({ key: "components" })
+  expect(search("Slack")[0]).toMatchObject({ key: "slack" })
+  expect(search("")).toEqual([])
 })
 
 test("見本名で探すと該当する項目だけを縮図にし、部品名だけなら全体を返す", () => {

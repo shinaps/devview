@@ -1,5 +1,5 @@
 import type { Guide } from "@shinaps/devview-schema"
-import { ArrowLeft, ArrowRight, Search, BookOpen, PanelsTopLeft, ExternalLink } from "lucide-react"
+import { ArrowLeft, ArrowRight, Search, PanelsTopLeft } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useReducer, type ReactNode } from "react"
 import { ReaderFrame, pageLink } from "@/components/ReaderFrame"
 import { buttonVariants } from "@/components/ui/button"
@@ -8,7 +8,8 @@ import { ReaderActions } from "@/components/Shell"
 import { CopyMenu } from "@/components/CopyMenu"
 import { SpecProvider } from "@/lib/store"
 import type { Loaded } from "@/lib/model"
-import { Detail, Start, RecipePage } from "./GuidePages"
+import { Detail, RecipePage } from "./GuidePages"
+import { Overview, Manual, integrations, TopNav } from "./Manual"
 import { guideSearch } from "./search"
 import { Gallery } from "./Gallery"
 import { reader, partURL, movedExample } from "./links"
@@ -25,7 +26,7 @@ function PartPager({ guide, index }: { guide: Guide; index: number }) {
             key={step}
             data-guide
             rel={step < 0 ? "prev" : "next"}
-            href={partURL(destination?.key ?? "")}
+            href={partURL(destination?.key ?? "components")}
             aria-label={label}
             title={label}
             className={buttonVariants({ variant: "ghost", size: "icon" })}
@@ -46,7 +47,7 @@ const current = () => {
 }
 
 function Sidebar({ guide, active }: { guide: Guide; active: string }) {
-  const { items, recipes } = guide
+  const { items, recipes, pages = [] } = guide
   const link = (part: string, children: ReactNode) => (
     <a key={part} data-guide href={partURL(part)} aria-current={part === active ? "page" : undefined} className={pageLink}>
       {children}
@@ -55,21 +56,22 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
   return (
     <nav aria-label="ガイド" className="space-y-6 pb-12">
       <div>
+        {link("", "概要")}
+        {pages.filter((x) => !integrations.includes(x.key)).map((x) => link(x.key, x.title))}
+      </div>
+      <section>
+        <h2 className="mb-1.5 px-3 text-sm font-semibold">外部連携</h2>
+        {pages.filter((x) => integrations.includes(x.key)).map((x) => link(x.key, x.title))}
+      </section>
+      <section>
         {link(
-          "",
+          "components",
           <>
             <PanelsTopLeft className="size-4" />
             部品一覧
           </>,
         )}
-        {link(
-          "start",
-          <>
-            <BookOpen className="size-4" />
-            はじめに
-          </>,
-        )}
-      </div>
+      </section>
       <section>
         <h2 className="mb-1.5 px-3 text-sm font-semibold">分析レシピ</h2>
         {recipes.map((x) => link("recipe-" + x.key, x.title))}
@@ -80,22 +82,6 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
           {items.filter((x) => x.group === group).map((x) => link(x.key, x.name))}
         </section>
       ))}
-      <section>
-        <h2 className="mb-2 px-3 text-sm font-semibold">文書の例</h2>
-        {[
-          ["serve", "DevView の自動更新"],
-          ["photo-upload", "実装レビュー"],
-          ["order-payments", "注文と決済の構成"],
-          ["catalog#例: 運用手順", "運用手順"],
-          ["catalog", "部品カタログ"],
-          ["infra-multicloud", "インフラ構成図"],
-        ].map(([id, name]) => (
-          <a key={id} href={"?doc=" + id} className="flex items-center gap-2 px-3 py-1.5 text-sm text-muted-foreground hover:text-ink">
-            {name}
-            <ExternalLink className="size-3.5" />
-          </a>
-        ))}
-      </section>
     </nav>
   )
 }
@@ -126,7 +112,8 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
   const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
   const find = useMemo(() => guideSearch(guide), [guide])
   const visible = useMemo(() => find(query), [find, query])
-  const browsing = query.trim() || (!item && !recipe && part !== "start")
+  const page = guide.pages?.find((x) => x.key === part)
+  const browsing = !!query.trim() || part === "components"
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
       setPlace({ ...current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
@@ -146,7 +133,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     }
   }, [])
   useLayoutEffect(() => {
-    document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? (part === "start" ? "はじめに" : "部品一覧"))) + " – DevView"
+    document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? page?.title ?? (browsing ? "部品一覧" : "概要"))) + " – DevView"
     const el = main.current!
     el.scrollTop = top
     // 非同期で図が広がるまで、元の位置がスクロール範囲の外にある場合だけ待つ。
@@ -161,9 +148,9 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     })
     for (const child of el.children) observer.observe(child)
     return () => observer.disconnect()
-  }, [place, part, item, recipe, query, top])
+  }, [place, item, recipe, page, browsing, query, top])
   const single = useMemo(() => ({ ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }), [initial])
-  const active = query.trim() ? "" : part
+  const active = query.trim() ? "search" : part
   const nav = useMemo(() => <Sidebar guide={guide} active={active} />, [guide, active])
   return (
     <TooltipProvider>
@@ -194,6 +181,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           nav={nav}
           toolbar={
             <>
+              <TopNav active={active} component={!!item} />
               {!browsing && item && <PartPager guide={guide} index={guide.items.indexOf(item)} />}
               <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[22.5rem]/bar:order-last @max-[22.5rem]/bar:basis-full @max-[22.5rem]/bar:mb-2">
                 <Search className="pointer-events-none absolute left-3 size-4 text-faint" />
@@ -201,7 +189,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
                   ref={search}
                   value={query}
                   type="search"
-                  aria-label="部品を検索"
+                  aria-label="ガイドを検索"
                   placeholder="検索"
                   className="h-9 w-full min-w-0 rounded-lg border border-line bg-soft/35 pr-3 pl-9 text-sm placeholder:text-faint focus:border-faint"
                   onChange={(e) => changeQuery(e.target.value)}
@@ -230,8 +218,10 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
                   <RecipePage recipe={recipe} />
                 ) : item ? (
                   <Detail item={item} example={place.example} />
+                ) : page ? (
+                  <Manual page={page} guide={guide} />
                 ) : (
-                  <Start />
+                  <Overview guide={guide} example={place.example} />
                 )}
               </CopyMenu>
             </SpecProvider>

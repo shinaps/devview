@@ -1,8 +1,8 @@
-import { parseDoc, type GuideItem } from "@shinaps/devview-schema"
-import { Terminal } from "lucide-react"
+import { type GuideItem } from "@shinaps/devview-schema"
+import { BookOpen, Terminal } from "lucide-react"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { DocExample } from "@/doc/Doc"
-import type { GuideResult } from "./search"
+import { previewSource, type GuideResult } from "./search"
 import { partURL } from "./links"
 
 // 一覧の縮図も本物の部品を使う。画面外の複雑な図は配置せず、操作は詳細画面で受ける。
@@ -27,21 +27,7 @@ const Thumbnail = memo(function Thumbnail({ item, mounted }: { item: GuideItem; 
   }, [mounted])
   const source = useMemo(() => {
     if (!mounted) return ""
-    // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
-    const [first, second] = parseDoc(item.body)
-    return first?.type === "select" && !first.presentation && first.items.length > 1 && item.key !== "select"
-      ? item.body
-          .split("\n")
-          .slice(first.items[0].line, first.items[1].line - 1)
-          .join("\n")
-          .trimEnd()
-      : second
-        ? item.body
-            .split("\n")
-            .slice(0, second.line - 1)
-            .join("\n")
-            .trimEnd()
-        : item.body
+    return previewSource(item)
   }, [item, mounted])
   return (
     <div ref={box} inert aria-hidden="true" className="pointer-events-none relative aspect-[1.8] overflow-hidden">
@@ -92,14 +78,21 @@ function Grid({ items, top }: { items: GuideResult[]; top: number }) {
       {items.map((item) =>
         "title" in item ? (
           <a
-            key={"recipe-" + item.key}
+            key={("kind" in item ? "page-" : "recipe-") + item.key}
             data-guide
-            href={partURL("recipe-" + item.key)}
+            href={partURL("kind" in item ? item.key : "recipe-" + item.key)}
             className="flex flex-col justify-center gap-2 rounded-xl border border-line bg-panel p-4 hover:bg-hover"
           >
             <strong className="flex items-center gap-2 text-sm">
-              <Terminal className="size-4" />
-              レシピ · {item.title}
+              {"kind" in item ? (
+                <BookOpen className="size-4" />
+              ) : (
+                <>
+                  <Terminal className="size-4" />
+                  レシピ ·{" "}
+                </>
+              )}
+              {item.title}
             </strong>
             <span className="text-sm text-muted-foreground">{item.description}</span>
           </a>
@@ -127,14 +120,14 @@ export function Gallery({ items, query, top }: { items: GuideResult[]; query: st
   }, [items, filtered])
   return (
     <>
-      <h1 className="mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
+      <h1 className="mb-6 flex items-baseline gap-3 text-xl font-semibold tracking-tight">
         {filtered ? "検索結果" : "部品一覧"}
         <span className="text-sm font-normal tabular-nums text-faint">{main.length}件</span>
       </h1>
-      {!items.length ? <p>該当する部品やレシピはありません。</p> : <Grid items={main} top={top} />}
+      {!items.length ? <p>該当する項目はありません。</p> : <Grid items={main} top={top} />}
       {basic.length > 0 && (
         <>
-          <h2 className="mt-12 mb-6 flex items-baseline gap-3 text-2xl font-semibold tracking-tight">
+          <h2 className="mt-12 mb-6 flex items-baseline gap-3 text-xl font-semibold tracking-tight">
             基本機能<span className="text-sm font-normal tabular-nums text-faint">{basic.length}件</span>
           </h2>
           <Grid items={basic} top={top} />

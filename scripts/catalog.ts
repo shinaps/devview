@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
 import { latestCommand, type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { guidePages } from "./guide-pages.ts"
 import { recipes } from "../packages/cli/src/recipes/menu.ts"
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
@@ -312,6 +313,7 @@ try {
   if (!process.argv.includes("--flat")) {
     const html = readFileSync(out, "utf8")
     const guide: Guide = {
+      pages: guidePages(),
       items: catalogItems(parts),
       recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8").replace(/^devview recipe /gm, latestCommand + " recipe ") })),
     }

@@ -9109,6 +9109,7 @@ async function checkGuide() {
   try {
     await page.goto(pathToFileURL(join(root, "dist/site/index.html")).href)
     const search = page.getByRole("searchbox")
+    await page.locator('main a[href="?part=components"]').first().click()
     // 検索から見本に移動して戻った後も、検索を閉じれば一覧の読んでいた位置に戻る。
     const main = page.locator("main")
     await main.evaluate((el) => (el.scrollTop = 600))

@@ -100,6 +100,8 @@ if (bunx) {
   commands.push(["skill", "スキルの手順のパスを表示", `${cli} skill devview|devview-review`])
 }
 
+export const commandList = commands.map(([name, description]) => ({ name, description }))
+
 export const help = [
   `${cli} <command>`,
   "",

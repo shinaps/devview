@@ -23,3 +23,30 @@ export function movedExample(key: string, variant?: string) {
   if (id === "pie" && variant === "ドーナツ") return { part, example: variant }
   return { part, example: example ?? name }
 }
+
+export const examples = [
+  ["photo-upload", "実装レビュー", "写真アップロードの設計と実装の差分"],
+  ["order-payments", "注文と決済", "注文から決済までのシステム構成"],
+  ["serve", "DevView の自動更新", "ファイルの保存からブラウザへの反映まで"],
+  ["catalog#例: 運用手順", "運用手順", "対応の流れとチェックリスト"],
+  ["infra-multicloud", "インフラ構成図", "複数のクラウドにまたがる構成"],
+  ["catalog", "部品カタログ", "文書を通して部品を確認する"],
+]
+
+export const demos = [
+  ["trace", "性能分析", "注文履歴の取得に、全体の 500 ms のうち 380 ms かかっています。"],
+  ["architecture", "設計", "写真の保存先と API のつながりを確認できます。"],
+  ["diff", "実装レビュー", "登録後すぐに写真を表示できるよう、レスポンスに URL を追加します。"],
+  ["deck", "提案資料", "送信に失敗した写真だけを再送できるようにします。"],
+  ["stats", "日次レポート", "注文処理の集計結果を、Slack に送る画像にまとめます。"],
+  ["chart", "障害レポート", "鍵を入れ替えた後にエラー率が上がり、元に戻すと 1% を下回りました。"],
+]
+
+export function rememberExample(part: string, name: string) {
+  // 見本の切り替えを履歴に積まず、検索を閉じた後も同じ見本を表示する。
+  try {
+    history.replaceState(history.state, "", part ? partURL(part, name) : "?example=" + encodeURIComponent(name))
+  } catch {
+    // 履歴を変更できない埋め込み先でも切り替え自体は使える。
+  }
+}
