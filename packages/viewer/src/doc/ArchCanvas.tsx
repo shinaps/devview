@@ -33,7 +33,8 @@ import {
   type NodeProps,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import ELK, { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk.bundled.js"
+import { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk-api"
+import { elkLayout } from "../lib/elk"
 import { IterationCw, SquareArrowDownRight, Zap } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
@@ -54,7 +55,6 @@ import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { foldHubs, type HubLink } from "../lib/hubs"
 import { bendCount, chainEdges, closeGaps, fewerBends, headParts, rerouteRim, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
 
-const elk = new ELK()
 /** コンポーネントの箱の大きさ(rem から取る)。ELK・React Flow・ノードの見た目はすべてこの値を使う */
 const NW = rem(16)
 const NH = rem(4.75)
@@ -1579,7 +1579,7 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
     }
     // 引き直さずに組み直すとき(keep)は ELK に渡すものが同じなので、前の結果の写しを使う(後の処理が座標を書き換えるので写しにする)
     const key = [...reserved].join(",")
-    if (elkLast?.key !== key) elkLast = { key, out: structuredClone(await elk.layout(graph)) }
+    if (elkLast?.key !== key) elkLast = { key, out: structuredClone(await elkLayout(graph)) }
     const out = structuredClone(elkLast.out)
     tighten(out)
     if (split) spreadBlocks(out, cut.block, cutGap)

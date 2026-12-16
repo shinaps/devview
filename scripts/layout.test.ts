@@ -1,10 +1,14 @@
 import { expect, test } from "bun:test"
 import { Flow } from "../packages/schema/src/index.ts"
 import { layoutGraph, type GLaid } from "../packages/viewer/src/lib/boxGraph.ts"
+import { provideElk } from "../packages/viewer/src/lib/elk.ts"
+import { elkOnMainThread } from "../packages/viewer/src/lib/elkMain.ts"
 import { chooseFit, crossings, landscape, landscapeRead, readCost, wideAim } from "../packages/viewer/src/lib/fit.ts"
 import { flowPlayback, labelOnly } from "../packages/viewer/src/lib/flowPlayback.ts"
 import authz from "./fixtures/authz.json"
 import untangle from "./fixtures/untangle.json"
+// ビューアは ELK を Worker で動かす(main.tsx)。テストは主スレッドで動くものを渡す
+provideElk(elkOnMainThread)
 
 test("クラス図の縮図では線の交わりを減らし、大きく見るときは等倍で幅に入る配置を優先する", async () => {
   const { boxes, relations } = untangle.models[0]

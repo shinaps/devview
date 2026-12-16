@@ -2,6 +2,7 @@ import { theme } from "./utils"
 import type { CaptureOrient, ImageType, Encoded } from "./capture-api"
 export type { CaptureOrient, ImageType } from "./capture-api"
 import { findHeading } from "./doc"
+import { figureBase, figureDoc, fileName, numbered } from "./figures"
 import { COLUMN_REM, imageWidth, REM, wideCap } from "./measure"
 import { chooseItem } from "./select"
 import { tableLayout, type TableCol } from "./tableWidths"
@@ -74,8 +75,7 @@ type PartInfo = { el: HTMLElement; name: string; ids: string[]; title: string; h
  */
 const docId = () => {
   const a = document.querySelector<HTMLElement>("main article[data-doc-id]")
-  const id = a?.dataset.docId ?? "devview"
-  return a?.dataset.page ? `${id}.${a.dataset.page}` : id
+  return figureDoc(a?.dataset.docId ?? "devview", a?.dataset.page ?? "")
 }
 
 /**
@@ -86,28 +86,24 @@ const docId = () => {
 export function captureParts(): PartInfo[] {
   const doc = docId()
   const els = [...document.querySelectorAll<HTMLElement>("main article [data-figure-part]")]
-  const used = new Map<string, number>()
-  return els.map((el) => {
-    const ids = (el.dataset.partId ?? "").split(/\s+/).filter(Boolean)
-    const title = el.dataset.partTitle ?? ""
-    const heading = headingOf(el)
-    const headText = heading?.dataset.headingText ?? heading?.textContent?.trim() ?? ""
-    const name = ids.length > 1 ? headText || title : title
-    const item = el.closest<HTMLElement>("[data-select-item]")?.dataset.selectItem ?? ""
-    const base = fileName(`${doc}-${name || (ids.length ? ids.join("-") : headText || el.dataset.block || "table")}${item ? `-${item}` : ""}`)
-    // 同じ名前の部品が複数あるときは、2つ目から番号を付けて上書きしない
-    const n = (used.get(base) ?? 0) + 1
-    used.set(base, n)
-    return { el, name: n > 1 ? `${base}-${n}` : base, ids, title, heading: headText, item }
-  })
+  // 名前の付け方は、描かずに図を求める lib/figures と同じ(devview image --list の名前と、画面で保存した画像の名前をそろえる)
+  return numbered(
+    els.map((el) => {
+      const heading = headingOf(el)
+      const p = {
+        el,
+        ids: (el.dataset.partId ?? "").split(/\s+/).filter(Boolean),
+        title: el.dataset.partTitle ?? "",
+        heading: heading?.dataset.headingText ?? heading?.textContent?.trim() ?? "",
+        item: el.closest<HTMLElement>("[data-select-item]")?.dataset.selectItem ?? "",
+        block: el.dataset.block ?? "",
+      }
+      return { ...p, base: figureBase(doc, p) }
+    }),
+  ).map(({ el, name, ids, title, heading, item }) => ({ el, name, ids, title, heading, item }))
 }
 
-/** ファイル名に使えない文字と空白を - にする。題の終わりの句点は外す */
-export const fileName = (s: string) =>
-  s
-    .replace(/[\\/:*?"<>|\s]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/[-。.]+$|^-/g, "")
+export { fileName }
 
 /** 部品の前にある、いちばん近い見出し */
 function headingOf(el: HTMLElement): HTMLElement | undefined {
@@ -118,9 +114,11 @@ function headingOf(el: HTMLElement): HTMLElement | undefined {
 const BUSY = "[data-capture-busy], .react-flow.invisible"
 /** 図の配置(非同期に計算する)が済むまで待つ。構成図は最初の見え方に合わせるまで隠してある(.react-flow.invisible)。boxes は描き終えたときにあるはずの枠の数 */
 async function settled(el: HTMLElement, boxes: number) {
-  for (let t = 0; el.querySelector(BUSY) || el.querySelectorAll("[data-capture-box]").length < boxes; t++) {
-    if (t > 300) throw new Error("図の配置が終わらないため、画像にできません")
-    await new Promise((r) => setTimeout(r, 100))
+  // 配置は数十msで済むことが多く、確かめる間隔がそのまま画像の待ち時間に足される(図ごと・ページの部品ごとに重なる)ので、1フレームほどの間隔で見る
+  const deadline = performance.now() + 30_000
+  while (el.querySelector(BUSY) || el.querySelectorAll("[data-capture-box]").length < boxes) {
+    if (performance.now() > deadline) throw new Error("図の配置が終わらないため、画像にできません")
+    await new Promise((r) => setTimeout(r, 16))
   }
   // 配置が決まった後の位置の反映を待つ
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -133,8 +131,9 @@ async function settled(el: HTMLElement, boxes: number) {
  */
 export async function capturePart(part: HTMLElement, label: string, opts: { orient?: CaptureOrient; type?: ImageType } = {}): Promise<Blob> {
   const title = headingOf(part)?.textContent?.trim() || part.dataset.partTitle || label
-  // 拡大・移動できる図かは、文書の中の部品の配置が済んでから数える
-  await settled(part, 0)
+  // 拡大・移動できる図かは、文書の中の部品の配置が済んでから数える。待つのは配置の途中のときだけ: 済んだ図の位置はもう画面に出ていて、
+  // 待つと図ごとに2フレーム(約33ms)が足される(devview image は、ページの配置が済んでから撮る)
+  if (part.querySelector(BUSY)) await settled(part, 0)
   const boxes = part.querySelectorAll("[data-capture-box]").length
   const stage = stages.get(part)
   const type = opts.type ?? "webp"
@@ -373,6 +372,12 @@ function wrapCode(s: Sheet, pre: HTMLElement) {
 
 /** 測り台の中の写しを、SVG の foreignObject に入れて canvas に描く */
 async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCanvasElement> {
+  return draw(await vector(s, wrap), scale)
+}
+
+type Vector = { img: HTMLImageElement; w: number; h: number }
+/** 写しを SVG の画像にして読み込む(まだ canvas には描かない。SVG の文字列と中の画像は持つが、canvas の画素は持たない) */
+async function vector(s: Sheet, wrap: HTMLElement): Promise<Vector> {
   await inlineImages(wrap)
   await s.doc.fonts.ready
   const w = Math.ceil(wrap.offsetWidth)
@@ -382,7 +387,11 @@ async function paint(s: Sheet, wrap: HTMLElement, scale: number): Promise<HTMLCa
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" data-theme="${theme()}" style="font-size:${getComputedStyle(document.documentElement).fontSize}">` +
     `<style><![CDATA[${css(s.win)}]]></style><foreignObject x="0" y="0" width="${w}" height="${h}">${new XMLSerializer().serializeToString(out)}</foreignObject></svg>`
-  return rasterize(svg, w, h, scale)
+  const img = new Image()
+  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、画像を取り出せる
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  await img.decode()
+  return { img, w, h }
 }
 
 /** 写しの中の画像を data URL にする(SVG の画像の中からは、外のファイルを読みに行けないため) */
@@ -429,11 +438,7 @@ function css(win: Window = window): string {
   return `${fixed}\n*,::before,::after{animation:none!important;transition:none!important}`.replaceAll("]]>", "]]\\>")
 }
 
-async function rasterize(svg: string, w: number, h: number, scale: number): Promise<HTMLCanvasElement> {
-  const img = new Image()
-  // blob: の URL ではなく data: にする。サンドボックスの枠(opaque な origin)でも canvas が汚れず、画像を取り出せる
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-  await img.decode()
+function draw({ img, w, h }: Vector, scale: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas")
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -492,7 +497,9 @@ function canvasArea(w: number): number {
   c.height = WEBP_MAX
   let ok = false
   try {
-    const g = c.getContext("2d", { willReadFrequently: true })
+    // 描く canvas(draw)と同じ既定の作り方で試す。willReadFrequently を付けると CPU の canvas になり、隅の1画素のためにも
+    // 幅×16383 の全画素(幅 3500px で約230MB)を確保するうえ、実際に描く canvas と違う作りの上限を試すことになる
+    const g = c.getContext("2d")
     if (g) {
       g.fillRect(c.width - 1, c.height - 1, 1, 1)
       ok = g.getImageData(c.width - 1, c.height - 1, 1, 1).data[3] === 255
@@ -553,14 +560,22 @@ const blockLevel = (n: Element) =>
 
 /** 文書のブロック(blocks。header は頭に置く文書の題)を縦長の画像にする(ページと節の共通の作り方) */
 async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header: HTMLElement | undefined, name: string, type: ImageType, width = imageWidth()): Promise<Captured> {
-  await settled(article, 0)
+  // 配置の途中のときだけ待つ(済んだ部品の位置はもう画面に出ている。待つと2フレーム足される。capturePart と同じ)
+  if (article.querySelector(BUSY)) await settled(article, 0)
   await Promise.all([...article.querySelectorAll("img")].map((i) => i.decode().catch(() => {})))
   const ratio = width / Math.max(1, article.offsetWidth)
   // 部品は写し台で、土台の幅の中で占める幅で描き直す
-  const units: HTMLElement[] = header ? [await restage(header, () => width)] : []
-  for (const child of blocks) units.push(await restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))
+  // 部品ごとに写し台で描いて配置と2フレームの描画を待つので、順に待つと部品の数だけ待ちが重なる。写し台は同時に開けるので数個ずつ並べて待つ。
+  // 同時に開く写し台は、部品の React の木と配置の計算を丸ごと持ち、配置の計算(ELK)は同じスレッドで順に進む。
+  // 全部を一度に開くと、図の多い長い文書でメモリが膨らみ、配置を待つ上限(settled)にも届きやすくなるので、同時に開く数を抑える
+  const units = await limited(
+    [...(header ? [() => restage(header, () => width)] : []), ...blocks.map((child) => () => restage(child, (el) => (el === child ? width : Math.round(el.offsetWidth * ratio))))],
+    STAGES_AT_ONCE,
+  )
   // 測り台は列の幅で開く(CSS の画面の幅による切り替えを、本文の列の見え方に揃える)。広げた画像は測り台より広くてよい(写しは絶対位置の箱)
   const s = await openSheet(width + 2 * PAD)
+  /** 次の枚の準備(前の枚の符号化と並べる)。測り台を閉じる前に、終わるのを待つ */
+  let next: Promise<unknown> | undefined
   // 地の文は列の幅のまま組む。広い表・コードのブロックだけが列の右へはみ出して広がる
   const shellOf = () => {
     const a = s.doc.importNode(article.cloneNode(false), true) as HTMLElement
@@ -591,7 +606,10 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
     const slices = planSlices(nodes, page, cap - 2 * PAD)
     const images: { name: string; blob: Blob }[] = []
     page.remove()
-    for (const [k, [a, b]] of slices.entries()) {
+    // 枚ごとに、写しを SVG の画像にするところまでを前の枚の符号化と並べる。canvas に描くのは前の枚の符号化が済んでから
+    // (canvas を2枚同時に持つと、高さの上限の枚ではメモリの山が数百MB増える。符号化も1枚ずつ)
+    const prepare = async (k: number) => {
+      const [a, b] = slices[k]
       const box = sheetBox(s, W)
       const part = shellOf()
       const own = nodes.slice(a, b).map((n) => n.cloneNode(true) as HTMLElement)
@@ -603,12 +621,26 @@ async function captureBlocks(article: HTMLElement, blocks: HTMLElement[], header
       box.append(part)
       const h = box.offsetHeight
       const scale = Math.min(SCALE, Math.min(WEBP_MAX, area / (sheetW * SCALE)) / Math.max(1, h))
-      const blob = await encode(await paint(s, box, scale), type)
-      box.remove()
-      images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob })
+      try {
+        return { v: await vector(s, box), scale }
+      } finally {
+        box.remove()
+      }
+    }
+    let ready = prepare(0)
+    for (let k = 0; k < slices.length; k++) {
+      const { v, scale } = await ready
+      const encoding = encode(draw(v, scale), type)
+      if (k + 1 < slices.length) {
+        ready = prepare(k + 1)
+        // 符号化が失敗して抜けたときは、準備の失敗を finally で捨てる(続けるときは次の周で受け取る)
+        next = ready.catch(() => {})
+      }
+      images.push({ name: slices.length > 1 ? `${name}-${String(k + 1).padStart(2, "0")}` : name, blob: await encoding })
     }
     return { name, images }
   } finally {
+    await next
     s.done()
   }
 }
@@ -644,6 +676,31 @@ async function captureDemo(frame: HTMLIFrameElement) {
     clearTimeout(timeout)
     port1.close()
   }
+}
+
+/**
+ * 同時に開く写し台の数。写し台ごとに配置と2フレームの描画を待つので、少ないと待ちが部品の数だけ重なる(4 では写真資料の
+ * ページ画像で約120ms長い)。8 でも部品カタログのページ画像で JS ヒープの最大は約3MB 増えるだけで、開いている写しの量は部品の数によらない
+ */
+const STAGES_AT_ONCE = 8
+/** jobs を n 個ずつ並べて走らせ、結果を jobs の順で返す。1つが失敗したら、残りは始めない */
+async function limited<T>(jobs: (() => Promise<T>)[], n: number): Promise<T[]> {
+  const out: T[] = []
+  let next = 0
+  let failed = false
+  const worker = async () => {
+    while (!failed && next < jobs.length) {
+      const i = next++
+      try {
+        out[i] = await jobs[i]()
+      } catch (e) {
+        failed = true
+        throw e
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(n, jobs.length) }, worker))
+  return out
 }
 
 /**
@@ -739,17 +796,59 @@ const partLabel = (part: HTMLElement) =>
     .find((b) => b.closest("[data-figure-part]") === part)
     ?.getAttribute("aria-label")
     ?.replace(/を大きく見る$/, "") ?? "図"
-const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
+/**
+ * 画像のバイト列を base64 にする。Uint8Array の toBase64 は、文字列を経てから btoa するより写真の先頭ページの PNG(約4.5MB)で約60ms速く、
+ * 画像と同じ大きさの途中の文字列を持たない。CLI は手元の Chrome・Playwright の headless shell・Cloudflare のブラウザのどれかで撮り、
+ * toBase64 のない古い版もあるので、そのときは 32KB ずつ文字列にしてから btoa する(区切るのは、引数の数の上限を超えないため)
+ */
+const base64 = (bytes: Uint8Array) => {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64?.()
+  if (native !== undefined) return native
   let s = ""
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+const encoded = async (name: string, blob: Blob): Promise<Encoded> => {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  return { name, data: base64(bytes), type: blob.type, ...(sizeOf(bytes) ?? (await decodedSize(blob))) }
+}
+/**
+ * 作った画像(PNG・WebP)の大きさを、頭の数十バイトから読む。画像を復号し直して測ると、長いページの画像では1枚に 50〜100ms かかる。
+ * 読めない形式なら undefined(復号して測る)
+ */
+function sizeOf(b: Uint8Array): { w: number; h: number } | undefined {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength)
+  const tag = (at: number) => String.fromCharCode(...b.subarray(at, at + 4))
+  if (b.length > 24 && v.getUint32(0) === 0x89504e47) return { w: v.getUint32(16), h: v.getUint32(20) }
+  if (b.length <= 30 || tag(0) !== "RIFF" || tag(8) !== "WEBP") return undefined
+  // VP8(非可逆)・VP8L(可逆)・VP8X(透明を含むなど)
+  const chunk = tag(12)
+  if (chunk === "VP8 ") return { w: v.getUint16(26, true) & 0x3fff, h: v.getUint16(28, true) & 0x3fff }
+  if (chunk === "VP8L") {
+    const bits = v.getUint32(21, true)
+    return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 }
+  }
+  if (chunk === "VP8X") return { w: (v.getUint32(24, true) & 0xffffff) + 1, h: (v.getUint32(27, true) & 0xffffff) + 1 }
+  return undefined
+}
+async function decodedSize(blob: Blob) {
   const bmp = await createImageBitmap(blob)
   const size = { w: bmp.width, h: bmp.height }
   bmp.close()
-  return { name, data: btoa(s), type: blob.type, ...size }
+  return size
 }
 export const captureApi: Window["__devviewCapture"] = {
-  list: () => captureParts().map(({ name, ids, title, heading, item, el }) => ({ name, ids, title, heading, item, width: el.offsetWidth, pick: pickOf(el) })),
+  list: () =>
+    captureParts().map(({ name, ids, title, heading, item, el }) => ({
+      name,
+      ids,
+      title,
+      heading,
+      item,
+      width: el.offsetWidth,
+      pick: pickOf(el),
+      shell: el.matches("[data-capture-shell]") || !!el.querySelector("[data-capture-shell]"),
+    })),
   selects: () => topSelects().map((e) => Number(e.dataset.selectCount ?? 1)),
   choose: (select, item) => {
     const el = topSelects()[select]

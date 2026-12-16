@@ -1,4 +1,6 @@
-import { docPages, pageFile, pageOrder } from "@shinaps/devview-schema"
+import { docPages, pageFile, pageOrder, type Spec } from "@shinaps/devview-schema"
+import { figureParts, type FigurePart } from "../../viewer/src/lib/figures.ts"
+import { buildModel, pageModel } from "../../viewer/src/lib/model.ts"
 import { pageOf, type Loaded } from "./documents.js"
 import type { Browser, BrowserContext } from "playwright-core"
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs"
@@ -34,6 +36,8 @@ export type ImageOpts = {
   wrote?: (w: Written) => void
   /** --list の結果を渡す */
   listed?: (parts: Listed[]) => void
+  /** 起動を始めた Chrome。CLI は HTML を作る間に起動を始める(どちらも数百msかかり、互いに待たなくてよい)。閉じるのは渡した側。なければ書き出すときに起動して閉じる */
+  launching?: Promise<Browser>
 }
 export type ImageFormat = "webp" | "png"
 export const isFormat = (s: string): s is ImageFormat => s === "webp" || s === "png"
@@ -114,6 +118,7 @@ export async function exportImages(
   let listed: Listed[] | undefined
   const done = await image(
     html,
+    spec,
     doc,
     pages,
     {
@@ -132,10 +137,10 @@ export async function exportImages(
 
 /**
  * html: publish で書き出した HTML。doc: ファイル名の頭に付ける文書の id。
- * pages: 文書のページ(最初のページ "" から、目次と同じ並び)。図は描いた画面から探すので、続きのページ(<id>.<page>.md)の図は、そのページを開いてから探す。
+ * pages: 文書のページ(最初のページ "" から、目次と同じ並び)。図は文書のデータから求め、撮るときは図のあるページ(<id>.<page>.md)だけを開く。
  * --page(o.page)のときは o.target がページの名前("" は最初のページ)
  */
-async function image(html: string, doc: string, pages: string[], o: ImageOpts, shared?: Browser): Promise<number> {
+async function image(html: string, spec: Spec, doc: string, pages: string[], o: ImageOpts, shared?: Browser): Promise<number> {
   // 書き出す先の誤りは、Chrome を開いて描く前に知らせる
   const base = defaultDir(doc)
   const dir = o.all && !o.page && !o.list ? (o.out ? resolve(o.out) : base) : undefined
@@ -143,33 +148,76 @@ async function image(html: string, doc: string, pages: string[], o: ImageOpts, s
     o.warn(`書き出す先 ${dir} はファイルです。--all の -o には図を入れるフォルダを指定してください`)
     return 1
   }
-  const browser = shared ?? (await launchBrowser().catch((e: Error) => o.warn(e.message)))
+  const type = o.format ?? formatOf(o.out) ?? "webp"
+  // 図の一覧と、書き出す図の選び方は文書のデータから求める(Chrome を起動せずに一覧を出し、書き出すときは図のあるページだけを開く)
+  let picks: Found[] = []
+  let parts: Found[] = []
+  if (o.section === undefined && !o.page) {
+    parts = collect(spec, pages)
+    if (o.list) {
+      const listed = parts.map(({ p, page: pg }) => {
+        const self = parts.findIndex((x) => x.p === p)
+        const target = [...p.ids, p.title, p.heading, p.item].find((t) => t && find(parts, t) === self) ?? null
+        return { name: p.name, target, ids: p.ids, title: p.title, heading: p.heading, page: pg, item: p.item, file: join(base, `${p.name}.${type}`) }
+      })
+      o.listed?.(listed)
+      return 0
+    }
+    if (!parts.length) {
+      o.warn("この文書には画像にできる図がありません。")
+      return 1
+    }
+    picks = o.all
+      ? parts
+      : (() => {
+          const i = find(parts, o.target!)
+          return i === undefined ? [] : [parts[i]]
+        })()
+    if (!picks.length) {
+      o.warn(
+        `「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`,
+      )
+      return 1
+    }
+  }
+  const browser = shared ?? (await (o.launching ?? launchBrowser()).catch((e: Error) => o.warn(e.message)))
   if (!browser) return 1
   let ctx: BrowserContext | undefined
   try {
     ctx = await browser.newContext({ viewport: VIEWPORT, colorScheme: o.dark ? "dark" : "light", reducedMotion: "reduce" })
     const page = await ctx.newPage()
     const settle = () => page.waitForFunction(`!document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
-    /** そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む) */
+    /**
+     * そのページを開き、図の配置とフォントの読み込みが済むまで待つ。ページは URL の ?page= で開く(ビューアが開いたときに読む)。
+     * whole が false(図を1つずつ撮る)なら、ページ全体の配置は待たない: 撮る図の配置は撮るときに待つ(capturePart)ので、
+     * ほかの部品(コードの色付けなど)の配置を待つと、その分だけ図の書き出しが遅れる。
+     * solo を渡すと、その図だけを描くページ(ビューアの lib/only)で開く。ほかの図・コード・表は空の包みになり、図の一覧と名前は変わらない
+     */
     let opened: string | undefined
-    const open = async (id: string) => {
+    const open = async (id: string, whole = true, solo?: FigurePart) => {
       const url = new URL(pathToFileURL(html).href)
       if (id) url.searchParams.set("page", id)
+      if (solo) url.searchParams.set("only", `${solo.block}:${solo.ids.join(" ")}`)
       // 待ちの時間切れ(TimeoutError)は、呼び出し元(index.ts の images)が文にする
       await page.goto(url.href)
       await page.locator("main article").first().waitFor({ timeout: 15000 })
-      // 図の配置(構成図・ER図などは配置を非同期に計算する)とフォントの読み込みが済むまで待つ
+      // フォントの読み込みと、whole のときは図の配置(構成図・ER図などは配置を非同期に計算する)が済むまで待つ
       // ページの中で動かす式は文字列で渡す(CLI の型には DOM がないため)
-      await page.waitForFunction(`!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")`, undefined, { timeout: 30000 })
+      await page.waitForFunction(
+        whole ? `!!window.__devviewCapture && !document.querySelector("[data-capture-busy], .react-flow.invisible")` : "!!window.__devviewCapture",
+        undefined,
+        {
+          timeout: 30000,
+        },
+      )
       // フォント適用による ResizeObserver の再配置を描画後にもう一度確認する。
       await page.evaluate(`document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))`)
-      await settle()
+      if (whole) await settle()
       // ない名前のページはビューアが黙って最初のページを描くので、開けたかを確かめる(呼び手はページの名前を確かめてから渡す)
       const shown = await page.locator("main article").first().getAttribute("data-page")
       if ((shown ?? "") !== id) throw new Error(`ページ ${id} を開けません`)
       opened = id
     }
-    const type = o.format ?? formatOf(o.out) ?? "webp"
     /** -o を省いたときの書き先(既定の名前) */
     const outPath = (name: string) => (o.out ? resolve(o.out) : join(base, name))
     /** 1つのファイルを書き、書けたら知らせる。題と代替テキストは貼るときに使う */
@@ -213,73 +261,42 @@ async function image(html: string, doc: string, pages: string[], o: ImageOpts, s
       const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
       return writeAll(imgs, outPath(`${doc}${pg ? `.${pg}` : ""}${extOf(imgs[0].type)}`), o.pageTitles?.[pg] ?? "")
     }
-    // 図を集める。ページごとに、そのページを開いて集める(図は描いた画面から探すので、続きのページの図はそのページを開かないと見つからない)。
-    // 選んで見る部品(```select)は選んだ項目しか描かないので、一番外の select の項目を1つずつ選び、その項目の中の図も集める
-    //(選んでいない select は最初の項目のまま。どの図も、それを描けるページ page と選び方 at と一緒に覚える)
+    // 選んで見る部品(```select)は選んだ項目しか描かないので、図のある項目を選んでから撮る
     const choose = async (at?: [number, number], back?: [number, number]) => {
       if (back) await page.evaluate(`window.__devviewCapture.choose(${back[0]}, 0)`)
       if (at) await page.evaluate(`window.__devviewCapture.choose(${at[0]}, ${at[1]})`)
       if (at || back) await settle()
     }
-    const list = () => page.evaluate(`window.__devviewCapture.list()`) as Promise<Part[]>
-    const used = new Set<string>()
-    const unique = (n: string) => {
-      let name = n
-      for (let k = 2; used.has(name); k++) name = `${n}-${k}`
-      used.add(name)
-      return name
-    }
-    const parts: Found[] = []
-    for (const pg of pages) {
-      await open(pg)
-      parts.push(...(await list()).map((p, i) => ({ p: { ...p, name: unique(p.name) }, i, page: pg })))
-      const counts = (await page.evaluate(`window.__devviewCapture.selects()`)) as number[]
-      for (const [sel, n] of counts.entries())
-        for (let item = 1; item < n; item++) {
-          await choose([sel, item])
-          for (const [i, p] of (await list()).entries()) if (p.pick === `${sel}:${item}`) parts.push({ p: { ...p, name: unique(p.name) }, i, page: pg, at: [sel, item] })
-          if (item === n - 1) await choose(undefined, [sel, 0])
-        }
-      // 要素の ID がそのまま当たる図(いちばん先に選ぶ当たり方)が見つかったら、残りのページは開かない
-      if (!o.all && !o.list && parts.some(({ p }) => p.ids.includes(o.target!.trim()))) break
-    }
-    if (o.list) {
-      const listed = parts.map(({ p, page: pg }) => {
-        const self = parts.findIndex((x) => x.p === p)
-        const target = [...p.ids, p.title, p.heading, p.item].find((t) => t && find(parts, t) === self) ?? null
-        return { name: p.name, target, ids: p.ids, title: p.title, heading: p.heading, page: pg, item: p.item, file: join(base, `${p.name}.${type}`) }
-      })
-      o.listed?.(listed)
-      return 0
-    }
-    if (!parts.length) {
-      o.warn("この文書には画像にできる図がありません。")
-      return 1
-    }
-    const picks = o.all
-      ? parts
-      : (() => {
-          const i = find(parts, o.target!)
-          return i === undefined ? [] : [parts[i]]
-        })()
-    if (!picks.length) {
-      o.warn(
-        `「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`,
-      )
-      return 1
-    }
     // --all は1枚の失敗で止めず、全部を試してから書き出せなかった図をまとめて出す
     const failed: string[] = []
     let shown: [number, number] | undefined
-    for (const { p, i, page: pg, at } of picks) {
+    // 図を1つだけ書き出すときは、その図だけを描くページで開く。ID のない部品(コード・グラフなど)は同じ種類の部品と見分けられず、
+    // select の項目の中の図は項目を選んで描くので、文書全体を開く
+    const only = picks.length === 1 && !picks[0].at && picks[0].p.ids.length ? picks[0].p : undefined
+    for (const { p, i, page: pg, at, shown: shownName } of picks) {
       // ページを開き直すと、どの select も最初の項目に戻る
       if (pg !== opened) {
-        await open(pg)
+        await open(pg, false, only)
         shown = undefined
       }
       if (at?.join() !== shown?.join()) {
         await choose(at, shown)
         shown = at
+      }
+      // データから求めた図と画面の図が同じかを、撮る前に名前で確かめる(違えば別の図を書き出さずに失敗にする)
+      const list = async () => (await page.evaluate(`window.__devviewCapture.list().map((p) => ({ name: p.name, shell: p.shell }))`)) as { name: string; shell: boolean }[]
+      let drawn = await list()
+      // 書き出す図か、その中の部品が空の包みのとき、または描かなかった部品の中に図が入っていてページの図の並びがずれたときは、
+      // 文書全体を開き直す(並びは、名前の合う別の図を撮らないよう、そのページの図の全体で比べる)
+      const order = parts.filter((x) => x.page === pg && !x.at).map((x) => x.shown)
+      if (only && (drawn[i]?.shell || drawn.map((d) => d.name).join("\n") !== order.join("\n"))) {
+        await open(pg, false)
+        drawn = await list()
+      }
+      if (drawn[i]?.name !== shownName) {
+        o.warn(`${p.name}: 画面の図と一覧が食い違いました(${drawn[i]?.name ?? "なし"})。devview serve で文書を開き、図が描けるか確かめてください`)
+        failed.push(p.name)
+        continue
       }
       const img = await (page.evaluate(`window.__devviewCapture.image(${i}, "${o.orient}", "${type}")`) as Promise<Encoded>).catch((e: Error) => {
         o.warn(`${p.name}: ${e.message.split("\n")[0]}`)
@@ -292,26 +309,51 @@ async function image(html: string, doc: string, pages: string[], o: ImageOpts, s
     if (failed.length && o.all) o.warn(`書き出せなかった図(${failed.length} / ${picks.length}): ${failed.join(" ")}`)
     return failed.length ? 1 : 0
   } finally {
+    // 起動を始めてもらった Chrome(o.launching)は、渡した側が片付ける
     if (shared) await ctx?.close()
-    else await browser.close()
+    else if (!o.launching) await browser.close()
   }
 }
 
-/** ビューアの window.__devviewCapture.list() が返す、画像にできる図。pick は図が入っている一番外の select とその項目("<番号>:<項目>")、外なら "" */
-type Part = { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }
-/** 集めた図。i は図を描けるページ(page)と選び方(at。なければ最初の項目のまま)での、list() の番号 */
-type Found = { p: Part; i: number; page: string; at?: [number, number] }
+/** 集めた図。i は図を描けるページ(page)と選び方(at。なければ最初の項目のまま)での、画面の図の番号。shown は画面での名前(name は文書の中で重ならないようにした名前) */
+type Found = { p: FigurePart; i: number; page: string; at?: [number, number]; shown: string }
+
+/**
+ * 文書の全ページの図(目次と同じページの並び)。ページごとに、最初に描かれる図の後に、一番外の select の項目を1つずつ選んだときにだけ描かれる図を並べる
+ * (選んでいない select は最初の項目のまま)。名前は、同じ名前の図が別のページや項目にもあれば -2・-3 を付ける
+ */
+function collect(spec: Spec, pages: string[]): Found[] {
+  const model = buildModel(spec)
+  const used = new Set<string>()
+  const unique = (n: string) => {
+    let name = n
+    for (let k = 2; used.has(name); k++) name = `${n}-${k}`
+    used.add(name)
+    return name
+  }
+  const parts: Found[] = []
+  for (const pg of pages) {
+    const m = pageModel(model, pg)
+    const first = figureParts(m)
+    parts.push(...first.parts.map((p, i) => ({ p: { ...p, name: unique(p.name) }, i, page: pg, shown: p.name })))
+    for (const [sel, n] of first.selects.entries())
+      for (let item = 1; item < n; item++)
+        for (const [i, p] of figureParts(m, new Map([[sel, item]])).parts.entries())
+          if (p.pick === `${sel}:${item}`) parts.push({ p: { ...p, name: unique(p.name) }, i, page: pg, at: [sel, item], shown: p.name })
+  }
+  return parts
+}
 /** 指定に当たる図の番号。ID → 題 → 見出し → 項目 → それぞれの部分一致の順に照らし、最初に当たったもの */
 const find = (parts: Found[], target: string) => {
   const t = target.trim()
   return [
-    (p: Part) => p.ids.includes(t),
-    (p: Part) => p.title === t,
-    (p: Part) => p.heading === t,
-    (p: Part) => p.item === t,
-    (p: Part) => p.title.includes(t),
-    (p: Part) => p.heading.includes(t),
-    (p: Part) => !!p.item && p.item.includes(t),
+    (p: FigurePart) => p.ids.includes(t),
+    (p: FigurePart) => p.title === t,
+    (p: FigurePart) => p.heading === t,
+    (p: FigurePart) => p.item === t,
+    (p: FigurePart) => p.title.includes(t),
+    (p: FigurePart) => p.heading.includes(t),
+    (p: FigurePart) => !!p.item && p.item.includes(t),
   ]
     .map((f) => parts.findIndex((x) => f(x.p)))
     .find((x) => x >= 0)

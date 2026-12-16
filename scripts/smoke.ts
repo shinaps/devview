@@ -3642,7 +3642,12 @@ const checkServe = async () => {
     ['main [data-block="trace"] [data-span]', "トレース"],
     ['main td [data-cell-mark="あり"]', "表の記号"],
   ])
-    if (!(await page.locator(sel).count())) failures.push(`[serve] 文書だけのスペックで${what}が描かれない`)
+    // 図(状態遷移図など)は配置(ELK の Worker)を待って描かれるので、本文の文字が出た後も少し待つ
+    await page
+      .locator(sel)
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => failures.push(`[serve] 文書だけのスペックで${what}が描かれない`))
   // 画像: 文書の下のフォルダの画像を埋め込んで描き、画像だけを保存し直しても読み直す
   mkdirSync(join(live, "shots"))
   copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(live, "shots/s@2x.png"))
@@ -8282,6 +8287,134 @@ const checkImageCli = async () => {
 }
 
 /**
+ * 図の一覧(devview image --list。図を描かずに文書のデータから求める)と、ビューアが描いた図(window.__devviewCapture.list())が、
+ * どの文書・ページ・選んで見る部品の項目でも、同じ名前で同じ順に並ぶ。CLI は一覧で選んだ図を、そのページ・項目を開いて画面の番号で撮る
+ * (撮る前に名前が合うかを確かめ、食い違えば失敗にする)。図の判定や名前の付け方を lib/figures と doc/Doc.tsx の片方だけ変えるとここで分かる
+ */
+const checkFigureList = async () => {
+  const fail = (m: string) => failures.push(`[図の一覧] ${m}`)
+  const listed = async (file: string): Promise<Listed[]> => {
+    const out: string[] = []
+    const opts = { all: false, page: false, dark: false, orient: "auto", list: true, log: fail, warn: fail } as const
+    await exportImages("", file, loadDocument(file).spec!, opts, true, (s) => out.push(s))
+    return JSON.parse(out.join("\n"))
+  }
+  const idle = (page) => until(() => page.evaluate(() => !document.querySelector("[data-capture-busy], .react-flow.invisible")), 10000)
+  /** 開いているページの図。最初に描かれた図の後に、一番外の select の項目を順に選んだときにだけ描かれる図を並べる */
+  const drawn = async (page) => {
+    const now = () => page.evaluate(() => window.__devviewCapture.list().map((p) => ({ name: p.name, pick: p.pick })))
+    const names = (await now()).map((p) => p.name)
+    const counts: number[] = await page.evaluate(() => window.__devviewCapture.selects())
+    for (const [sel, n] of counts.entries()) {
+      for (let item = 1; item < n; item++) {
+        await page.evaluate(([s, i]) => window.__devviewCapture.choose(s, i), [sel, item])
+        await idle(page)
+        names.push(...(await now()).filter((p) => p.pick === `${sel}:${item}`).map((p) => p.name))
+      }
+      if (n > 1) await page.evaluate((s) => window.__devviewCapture.choose(s, 0), sel)
+    }
+    return names
+  }
+  /** 一覧の名前は文書の中で重ならないよう -2・-3 を付けてある。画面の名前にも、ページの順に同じ付け方をして比べる */
+  const compare = (label: string, want: Listed[], pages: [string, string[]][]) => {
+    const used = new Set<string>()
+    const unique = (n: string) => {
+      let name = n
+      for (let k = 2; used.has(name); k++) name = `${n}-${k}`
+      used.add(name)
+      return name
+    }
+    const got = pages.flatMap(([pg, names]) => names.map((n) => `${pg}:${unique(n)}`))
+    const exp = want.map((l) => `${l.page}:${l.name}`)
+    if (got.join("\n") !== exp.join("\n")) fail(`${label}: 画面の図(${got.join("・") || "なし"})と一覧(${exp.join("・") || "なし"})が食い違う`)
+  }
+  // 見本・テスト用の文書(全部の文書を入れた smoke.html で切り替える)。ページのある文書は、左のページ一覧で移って比べる
+  let figures = 0
+  await eachDoc("図の一覧", { width: 1440, height: 1000 }, examples, async (f, page) => {
+    const want = await listed(f)
+    figures += want.length
+    const order = [...new Set(["", ...want.map((l) => l.page)])]
+    const pages: [string, string[]][] = []
+    for (const pg of order) {
+      if (pg !== (await page.locator("main article").first().getAttribute("data-page"))) {
+        await page.locator(`aside [data-page-link="${pg}"]`).first().click()
+        await until(() => page.evaluate((p) => document.querySelector("main article")?.getAttribute("data-page") === p, pg), 10000)
+      }
+      await idle(page)
+      pages.push([pg, await drawn(page)])
+    }
+    compare(basename(f), want, pages)
+    if (order.length > 1) await page.locator('aside [data-page-link=""]').first().click()
+  })
+  if (figures < 50) fail(`比べた図が少ない(${figures} 点)。文書の切り替えや一覧の読み方を確かめてください`)
+  // 見本にない形: 続きのページに選んで見る部品がある文書(項目ごとの図と、ページをまたいだ同じ名前)と、
+  // ID の並びの添付の図(view.ids)を本文に置いた文書(添付の図の中にその ID の部品がもう一度並ぶ)
+  const id = "figure-list"
+  const md = join(dir, `${id}.md`)
+  writeFileSync(md, `# 注文\n\n[続き](${id}.more.md)\n\n${readFileSync(selectSource, "utf8")}`)
+  writeFileSync(join(dir, `${id}.more.md`), "# 注文の詳細\n\n" + readFileSync(selectSource, "utf8"))
+  const view = join(dir, "figure-list-view.json")
+  writeFileSync(
+    view,
+    JSON.stringify({
+      feature: { id: "figure-list-view", title: "添付の図" },
+      components: [
+        { id: "api", name: "API", kind: "worker" },
+        { id: "db", name: "DB", kind: "postgres" },
+      ],
+      connections: [{ from: "api", to: "db", label: "書く" }],
+      views: [{ id: "V-1", title: "段階の図", ids: ["api", "db"] }],
+    }),
+  )
+  writeFileSync(view.replace(/\.json$/, ".md"), "## 段階\n\n```devview V-1\n```\n\n## 後の図\n\n```chart\n時刻 | 件数\n09:00 | 1\n09:10 | 3\n```\n")
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" })
+  try {
+    const page = await ctx.newPage()
+    for (const [file, pageIds] of [
+      [md, ["", "more"]],
+      [view, [""]],
+    ] as const) {
+      const html = `${basename(file).replace(/\.\w+$/, "")}.html`
+      await fixtureHtml(html, file)
+      const want = await listed(file)
+      const pages: [string, string[]][] = []
+      for (const pg of pageIds) {
+        await page.goto(base + html + (pg ? `?page=${pg}` : ""))
+        await page.locator(`main article[data-page="${pg}"]`).first().waitFor({ timeout: 10000 })
+        await idle(page)
+        pages.push([pg, await drawn(page)])
+      }
+      compare(basename(file), want, pages)
+    }
+    const items = (await listed(md)).filter((l) => l.item).length
+    if (items < 4) fail(`選んで見る部品の項目の図が一覧に足りない(${items} 点)`)
+    if ((await listed(view)).length < 3) fail("添付の図の中の部品が一覧にない")
+    // 図1点の書き出しは、ID のある図をその図だけを描くページ(?only=)で開く。中の部品(添付の図の中の構成図など)も描き、
+    // 描けなかった図は文書全体を開き直す。中の部品が空の包みのまま撮られると図が縮むので、文書全体を開く --all の同じ図と名前と寸法で比べる
+    for (const file of [view, join(root, "examples/cloudflare-upload.md")]) {
+      const html = join(dir, `${basename(file)}.solo.html`)
+      await cli("publish", file, "-o", html, "--no-link-icons")
+      const spec = loadDocument(file).spec!
+      const opts = { all: false, page: false, dark: false, orient: "auto", log: () => {}, warn: fail } as const
+      const written = async (o: Partial<ImageOpts>) => {
+        const out: string[] = []
+        const code = await exportImages(html, file, spec, { ...opts, ...o }, true, (s) => out.push(s), browser)
+        return code ? [] : (JSON.parse(out.join("\n")) as { name: string; width: number; height: number }[])
+      }
+      const size = (w?: { name: string; width: number; height: number }) => w && `${w.name} ${w.width}×${w.height}`
+      const all = await written({ all: true, out: join(dir, `${basename(file)}.all`) })
+      for (const l of (await listed(file)).filter((x) => x.target && x.ids.length && !x.item)) {
+        const [one] = await written({ target: l.target!, out: join(dir, "solo.webp") })
+        const whole = all.find((w) => w.name === l.name)
+        if (!one || !whole || size(one) !== size(whole)) fail(`図1点の書き出しで「${l.target}」の図が、--all の同じ図と違う(${size(one)}・${size(whole)})`)
+      }
+    }
+  } finally {
+    await ctx.close()
+  }
+}
+
+/**
  * ページ全体の画像: 上のバーの保存のメニューの「ページを画像で保存」で、題から終わりまでの WebP ができる。幅は本文の既定の列の幅の2倍で、上のバー・目次・図の操作のボタンは入らない。
  * 上限(WebP の一辺・canvas の面積)を越える長い文書は、ブロックの境目で何枚かに区切られ(zip で保存)、各枚は上限以下で、図の途中では切れず、
  * 枚の高さの合計がページの高さに合う。
@@ -8927,6 +9060,8 @@ const checkFigureStops = async (page) => {
     .first()
     .waitFor({ timeout: 10000 })
     .catch(() => {})
+  // 配置中の図(見えない間)は縮図と大きく見るボタンが一時的に並ぶので、すべての図の配置が済んでから数える
+  await page.waitForFunction(() => !document.querySelector("main [data-capture-busy], main .react-flow.invisible"), undefined, { timeout: 10000 }).catch(() => {})
   // 図1枚(縮図、縮図でなければ部品)の中の止まりの名前が重ならない。縮図そのものが開くボタンなら、同じ部品の大きく見るボタンは止まりにならない
   const dup = await page.evaluate(() =>
     [...document.querySelectorAll("main [data-figure-part]")].flatMap((part) => {
@@ -9049,6 +9184,7 @@ const allJobs: SmokeJob[] = [
   ["serve", checkServe, browserReady],
   ["ページ", () => checkPages({ browser, base, dir, root, failures, until, cliAny }), browserReady],
   ["画像 CLI", checkImageCli, browserReady],
+  ["図の一覧", checkFigureList, smokeHtml],
   ["ページの画像", checkPageImage, browserReady],
   ["バッチ画像", checkRender, browserReady],
   ["部品ガイド", checkGuide, browserReady],

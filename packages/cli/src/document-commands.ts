@@ -1,16 +1,17 @@
-import { linkIconsOff } from "./link-icons.js"
 import { colors as c } from "./runtime.js"
 import { execFileSync } from "node:child_process"
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
-import { exportImages, writeOut, type ImageOpts } from "./image.js"
+import type { ImageOpts } from "./image.js"
 import { outline, outlineLines } from "./outline.js"
-import { isSpecFile, load, pageIndex, pageOwner, specFiles, type Loaded } from "./documents.js"
+import { isSpecFile, load, pageIndex, pageOwner, specFiles, unpublishable, type Loaded } from "./documents.js"
 import { viewerIsStale, STALE } from "./viewer.js"
 
-const includeLinkIcons = !linkIconsOff(process.argv.slice(2))
+// リンクのアイコンを取らない設定(--no-link-icons か DEVVIEW_LINK_ICONS=0)。このときはネットにもキャッシュにも触れない。
+// 取る処理(link-icons.ts)は通信のモジュールを読むので、ここでは読み込まずに判定だけする(check などの起動を軽くするため)
+const includeLinkIcons = !(process.argv.slice(2).includes("--no-link-icons") || /^(0|false|off|no)$/i.test(process.env.DEVVIEW_LINK_ICONS ?? ""))
 
 /**
  * 文書とデータはコミットしない使い捨てなので、.devview/ が git に無視されていなければ利用者のグローバルの ignore に足す。
@@ -23,17 +24,19 @@ function ignoreSpecs(files: string[]) {
       execFileSync("git", ["-C", d, ...a], { stdio: ["ignore", "pipe", "ignore"] })
         .toString()
         .trim()
-    try {
-      if (git("rev-parse", "--is-inside-work-tree") !== "true") continue
-    } catch {
-      continue
-    }
+    // 確かめる度に git を起動する(1回約5ms)ので、多くの場合(無視済み)に1回で済むよう check-ignore を先にする。
+    // 終了コードは 0 が無視済み、1 が作業ツリーの中で無視されていない。それ以外(128・git がない など)はリポジトリの外・bare などで、作業ツリーの中かを確かめる
     try {
       git("check-ignore", "-q", join(d, "x.json"))
-      continue // 無視されている(終了コード0)
+      continue
     } catch (e) {
-      // 1 は無視されていない。それ以外(128 など)は確かめられなかったので、ignore を書き換えずに知らせる
       if ((e as { status?: number }).status !== 1) {
+        try {
+          if (git("rev-parse", "--is-inside-work-tree") !== "true") continue
+        } catch {
+          continue
+        }
+        // 作業ツリーの中なのに確かめられなかったので、ignore を書き換えずに知らせる
         console.warn(
           `${c.yellow}注意${c.reset} ${d} が git に無視されているか確かめられませんでした。.devview/ を git に入れないよう、git check-ignore ${join(d, "x.json")} で確かめてください`,
         )
@@ -160,7 +163,7 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false): Promise<Loaded["spec"]> {
+async function publish(files: string[], out?: string, quiet = false, write = true): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
@@ -173,6 +176,12 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
     console.error(`${v.ok ? `${c.yellow}注意${c.reset}` : `${c.red}✗${c.reset}`} ${files[i]}`)
     report(v, console.error)
   })
+  // 書き出さずに文書だけを使う(image --list)ときも、書き出せない文書は同じ理由で断る
+  if (!write) {
+    const problems = unpublishable(vs, files)
+    for (const p of problems) console.error(`${c.red}${p}${c.reset}`)
+    return problems.length ? undefined : vs[0].spec
+  }
   const { buildHtml } = await import("./delivery.js")
   const built = await buildHtml(vs, files, includeLinkIcons)
   if ("problems" in built) {
@@ -181,6 +190,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
   }
   if (viewerIsStale()) console.warn(`${c.yellow}注意${c.reset} ${STALE}`)
   const dest = resolve(out ?? htmlName(vs[0].spec!.feature.id))
+  const { writeOut } = await import("./image.js")
   if (!writeOut(dest, built.html, (s) => console.error(`${c.red}${s}${c.reset}`))) return
   // 大きさはファイルの大きさ(バイト)で出す。文字数で数えると日本語の多い文書で小さく出る
   if (!quiet) console.log(`${c.green}✓${c.reset} ${dest} (${(Buffer.byteLength(built.html) / 1024).toFixed(0)} KB)`)
@@ -190,6 +200,7 @@ async function publish(files: string[], out?: string, quiet = false): Promise<Lo
 /* ---------- image ---------- */
 /** 文書の図・ページ全体を画像にする。一時フォルダに書き出した HTML を手元の Chrome で開き、ビューアと同じ作り方で書き出す */
 async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" | "listed">, json: boolean): Promise<number> {
+  const [{ exportImages }, { launchBrowser }] = await Promise.all([import("./image.js"), import("./image-browser.js")])
   const warn = (s: string) => console.error(`${c.red}${s}${c.reset}`)
   const tmp = mkdtempSync(join(tmpdir(), "devview-image-"))
   const clean = () => rmSync(tmp, { recursive: true, force: true })
@@ -200,9 +211,19 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
   }
   process.once("SIGINT", stop)
   process.once("SIGTERM", stop)
+  // Chrome の起動(数百ms)は、文書を読んで HTML を作るのと並べて始める。検証エラーの文書でも起動してしまうが、検証の後に始めると、
+  // 書き出すたびに文書を読む時間(約40ms)だけ遅くなるので、毎回の書き出しを優先する。図の一覧は Chrome を使わない。
+  // 起動の失敗は、書き出すときに今までと同じ順で知らせる(ここでは拒否を握っておくだけ)。
+  // Chrome は閉じるのを待たない: 呼び手(index.ts)はこの後すぐ process.exit し、そのとき playwright が Chrome を止めて一時プロフィールを消す。
+  // 閉じるのを待つと毎回約110msかかる(画像はもう書き終えている)
+  // --page・--section は --list より先に効く(ページ・節の画像を書き出す)ので、図の一覧だけを出すのはどちらもないとき
+  const listOnly = o.list && !o.page && o.section === undefined
+  const launching = listOnly ? undefined : launchBrowser()
+  launching?.catch(() => {})
   try {
     const html = join(tmp, "doc.html")
-    const spec = await publish([file], html, true)
+    // 図の一覧は文書のデータから求めるので、HTML を書き出さない
+    const spec = await publish([file], html, true, !listOnly)
     if (!spec) return 1
     return await exportImages(
       html,
@@ -210,6 +231,7 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
       spec,
       {
         ...o,
+        launching,
         log: (s) => console.log(`${c.green}✓${c.reset} ${s}`),
         warn,
       },
@@ -222,6 +244,9 @@ async function images(file: string, o: Omit<ImageOpts, "log" | "warn" | "wrote" 
     warn(`画像を書き出せませんでした(${why})。devview serve で文書を開き、図が描けるか確かめてください`)
     return 1
   } finally {
+    // 書き出す前に終えるとき(検証エラーなど)も、起動の途中の Chrome を残さない。playwright は起動を終えてから、終了時に Chrome と一時プロフィールを片付ける。
+    // 書き出した後は起動が済んでいるので、すぐに終わる
+    await launching?.catch(() => {})
     process.off("SIGINT", stop)
     process.off("SIGTERM", stop)
     clean()

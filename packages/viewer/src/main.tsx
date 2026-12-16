@@ -8,16 +8,25 @@ import { captureApi } from "./lib/capture"
 import { GuideSite } from "./guide/GuideSite"
 import { mountReport } from "./doc/Report"
 import { initialSpec } from "./lib/load"
+import { highlightInWorker } from "./lib/highlight"
+import HighlightWorker from "./lib/highlight.worker?worker&inline"
+import { provideElk } from "./lib/elk"
+import { elkInWorker } from "./lib/elkWorker"
 import "./fonts.css"
 import "./styles.css"
 
 window.__devviewCapture = captureApi
+highlightInWorker((init) => new HighlightWorker({ name: init }))
+provideElk(() => elkInWorker(document.getElementById("elk-source")!.textContent!))
 
 // 開く文書は URL の ?doc=<id> で選べる(共有・ブックマーク・読み直しで同じ文書を開く)。# は文書の中の行き先に使うので、クエリに持たせる
 const doc = new URLSearchParams(location.search).get("doc")
 if (window.__devviewBatch) mountReport()
 else
-  initialSpec(doc ?? undefined).then((initial) => {
+  initialSpec(doc ?? undefined).then(async (initial) => {
+    // 読み込み(lib/load)で作った Worker が起動するには、主スレッドの手が一度空く必要がある。続けて最初の描画(写真の文書で約70ms)に
+    // 入ると、色付けと図の配置の Worker は描画が終わるまで起動せず、表示の完了がその分遅れる
+    await new Promise((r) => setTimeout(r))
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
         <ImageBrightnessProvider>{initial.guide && !doc ? <GuideSite guide={initial.guide} initial={initial} /> : <App initial={initial} />}</ImageBrightnessProvider>

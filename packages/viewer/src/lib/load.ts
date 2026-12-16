@@ -1,7 +1,23 @@
-import { Spec, validate, type Validation, type LiveView, type ViewerDocument, type ViewerResources, type Published } from "@shinaps/devview-schema"
+import {
+  Spec,
+  allBlocks,
+  docPages,
+  highlightedCodes,
+  pagesBlocks,
+  specBlocks,
+  validate,
+  type Validation,
+  type LiveView,
+  type ViewerDocument,
+  type ViewerResources,
+  type Published,
+} from "@shinaps/devview-schema"
 import type { LanguageRegistration } from "shiki/core"
 import { registerCloudIcons } from "./cloudIcons"
-import { registerGrammars } from "./highlight"
+import { prefetchHighlight, registerGrammars } from "./highlight"
+import { startElk } from "./elk"
+import { only } from "./only"
+import { urlPage } from "./nav"
 import { registerLinkIcons } from "./linkIcons"
 import { buildModel, type Loaded } from "./model"
 
@@ -26,6 +42,18 @@ function unreadable(id: string): Spec {
   return Spec.parse({ feature: { id, title: `${id} を読み込めません` } })
 }
 
+/** URL の ?page= で開くページのブロック(ない名前のページはビューアと同じく最初のページ) */
+function openPage(spec: Spec) {
+  const id = typeof location === "undefined" ? "" : urlPage()
+  const pages = pagesBlocks(spec)
+  return pages[
+    Math.max(
+      0,
+      docPages(spec).findIndex((p) => p.id === id),
+    )
+  ]
+}
+
 export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<Loaded>, code?: Code, given?: Validation): Loaded {
   registerGrammars(code?.langs, code?.grammars)
   // 公式アイコンは、コンポーネントの絵を決める buildModel より前に入れる
@@ -34,6 +62,11 @@ export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<
   const validation = given ?? validate(raw)
   const rawId = (raw as { feature?: { id?: unknown } } | null)?.feature?.id
   const spec = validation.spec ?? unreadable(extra?.currentId ?? (typeof rawId === "string" && rawId ? rawId : "spec"))
+  // 色付けと図の配置の Worker を、本文を描く前に起こす(描画と並べる)。色付けは開くページのコードだけを頼む(ほかのページの分が先に
+  // 並ぶと、そのぶん表示の完了が遅れる)。図1点のページ(lib/only)はコードを描かないので頼まない(図の中のコードは描くときに部品が頼む)。
+  // 図の配置は、ELK を使う図(構成図 ArchCanvas・クラス図 boxGraph・状態遷移図 States)のある文書だけ
+  if (!only) prefetchHighlight(highlightedCodes(spec, openPage(spec)))
+  if (spec.components.length || spec.models.length || allBlocks(specBlocks(spec)).some((b) => b.type === "states")) startElk()
   return {
     previews: code?.previews,
     model: buildModel(spec, code?.file, code?.images, code?.live, code?.runtimes),

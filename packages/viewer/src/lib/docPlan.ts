@@ -1,5 +1,6 @@
 import { allBlocks, embedGroups, LIST_KINDS, type DocBlock, type Flow, type ListKind } from "@shinaps/devview-schema"
-import type { Model } from "./model"
+// CLI(devview image の図の一覧)からも読むので、相対の import は拡張子まで書き、@/ の別名と DOM に頼るものを使わない
+import type { Model } from "./model.ts"
 
 /**
  * 図の操作のボタン(画像をコピー・画像で保存・大きく見る)を付ける部品。図と言えるもの(配置を持つ図とグラフ)だけにする。

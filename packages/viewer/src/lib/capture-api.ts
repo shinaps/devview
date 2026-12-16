@@ -7,7 +7,8 @@ export type Encoded = { name: string; data: string; type: string; w: number; h: 
 declare global {
   interface Window {
     __devviewCapture?: {
-      list: () => { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string }[]
+      /** shell は図1点の書き出し(?only=)で、中身(か中の部品)を描かなかった図 */
+      list: () => { name: string; ids: string[]; title: string; heading: string; item: string; width: number; pick: string; shell: boolean }[]
       image: (index: number, orient?: CaptureOrient, type?: ImageType) => Promise<Encoded>
       page: (type?: ImageType) => Promise<Encoded[]>
       /** 節の画像にできる見出しの文字(書いた文字) */

@@ -1,6 +1,7 @@
 import { panelClass } from "../components/parts"
 import { STATE_EDGE_MARK, type StateEdge } from "@shinaps/devview-schema"
-import ELK, { type ElkNode } from "elkjs/lib/elk.bundled.js"
+import { type ElkNode } from "elkjs/lib/elk-api"
+import { elkLayout } from "../lib/elk"
 import { aimOptions, crossings, readCost, type Aim } from "../lib/fit"
 import { useSpecData } from "../lib/store"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -11,7 +12,6 @@ import { useState, type ReactNode } from "react"
 import { useZoomFrameHeight } from "@/lib/overlay"
 import { cn } from "../lib/utils"
 
-const elk = new ELK()
 /** 状態の箱の高さと、名前の左右の余白 */
 const NODE_H = rem(2.75)
 const PAD_X = rem(2.5)
@@ -181,7 +181,7 @@ async function layout(written: StateEdge[], aim: Aim, top: number, v: Variant): 
         : [],
     })),
   }
-  const out = await elk.layout(graph)
+  const out = await elkLayout(graph)
   const routed = new Map((out.edges ?? []).map((e) => [e.id, e]))
   const nodes = (out.children ?? []).map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, w: n.width ?? 0, h: n.height ?? 0 }))
   const laid = edges.map((e, i) => {

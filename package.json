@@ -20,6 +20,7 @@
     "recipes": "bun scripts/recipe-examples.ts",
     "catalog": "bun run build",
     "verify": "bun scripts/verify.ts",
+    "speed": "bun scripts/speed.ts",
     "release": "bun scripts/release.ts",
     "format": "oxfmt --write \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/*.ts",
     "format:check": "oxfmt --check \"packages/*/src/**/*.{ts,tsx}\" \"packages/*/bin/*.js\" \"packages/*/*.ts\" \"scripts/*.ts\" evals/*.ts"
