@@ -1,3 +1,4 @@
+import { zoomEvents, zoomToggle } from "./pr-zoom.js"
 import type { Locator } from "playwright-core"
 
 export const escapeText = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
@@ -145,7 +146,7 @@ export async function figure(part: Locator) {
   const src = vector
     ? "data:image/svg+xml;base64," + wrap(Buffer.from(vector.svg).toString("base64"))
     : "data:image/png;base64," + wrap((await part.screenshot({ animations: "disabled" })).toString("base64"))
-  const image = `<img alt="${alt}" src="${src}">`
+  const image = `<img draggable="false" alt="${alt}" src="${src}">`
   const buttons =
     vector?.hits
       .map(
@@ -157,5 +158,5 @@ export async function figure(part: Locator) {
   const filter = vector?.series.length
     ? `<select aria-label="強調する系列" onchange="const img=this.closest('figure').querySelector('img');img.src='data:image/svg+xml;base64,'+btoa(atob(img.getAttribute('src').split(',')[1]).replace(/data-focus=&quot;[0-9]*&quot;/,'data-focus=&quot;'+this.value+'&quot;'))"><option value="">全系列</option>${vector.series.map((name, i) => `<option value="${i}">${escapeText(name)}</option>`).join("")}</select>`
     : ""
-  return `<figure class="inspect"><div class="tools">${filter}<label><input type="checkbox"> 拡大</label></div><div class="scroll"><div class="canvas">${image}${buttons}</div></div>${buttons ? "<output></output>" : ""}</figure>`
+  return `<figure class="inspect"><div class="tools">${filter}${zoomToggle}</div><div class="scroll" ${zoomEvents}><div class="canvas">${image}${buttons}</div></div>${buttons ? "<output></output>" : ""}</figure>`
 }

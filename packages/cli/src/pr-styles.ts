@@ -25,9 +25,12 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
 .inspect .tools{display:flex;justify-content:flex-end;align-items:center;gap:.75rem;margin-bottom:.4rem;font-size:.85rem}
 .inspect select{max-width:65%;font:inherit;padding:.2rem;border:1px solid #8886;border-radius:.35rem}
 .inspect .scroll{overflow:auto;max-height:78vh}
-.inspect .canvas{position:relative}
+.inspect .tools label{white-space:nowrap;cursor:pointer;font-variant-numeric:tabular-nums}
+.inspect .canvas{position:relative;cursor:zoom-in;user-select:none}
+.inspect:has(.tools input:checked) .canvas,.inspect:has(.tools input:checked) .canvas button{cursor:grab}
+.inspect:has(.tools input:checked) .canvas:active,.inspect:has(.tools input:checked) .canvas button:active{cursor:grabbing}
 .inspect img{margin:0;width:100%}
-.inspect:has(.tools input:checked) .canvas{width:max(145%,960px)}
+
 .canvas button{position:absolute;padding:0;background:transparent;border:none;cursor:crosshair}
 .canvas button:is(:hover,:focus){outline:2px solid #3988ee;outline-offset:-2px;background:#2985fa20}
 .inspect output{display:block;line-height:1.45;max-height:5.8em;overflow:auto;min-height:1.7em;font-variant-numeric:tabular-nums;font-size:.9rem}
