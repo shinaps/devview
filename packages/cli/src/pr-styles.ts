@@ -24,7 +24,8 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
 .trace:has(>label input:checked)>figure:first-of-type,.trace:not(:has(>label input:checked))>figure:last-of-type{display:none}
 .inspect .tools{display:flex;justify-content:flex-end;align-items:center;gap:.75rem;margin-bottom:.4rem;font-size:.85rem}
 .inspect select{max-width:65%;font:inherit;padding:.2rem;border:1px solid #8886;border-radius:.35rem}
-.inspect .scroll{overflow:auto;max-height:78vh}
+.inspect .scroll{width:100%;overflow:auto;max-height:78vh}
+.inspect:has(.tools input:checked) .scroll{scrollbar-width:none}
 .inspect .tools label{white-space:nowrap;cursor:pointer;font-variant-numeric:tabular-nums}
 .inspect .canvas{position:relative;cursor:zoom-in;user-select:none}
 .inspect:has(.tools input:checked) .canvas,.inspect:has(.tools input:checked) .canvas button{cursor:grab}
