@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.81.0
+
 - 文書と同名の JSON に `layout` を追加すると、本文にカード、タブ、見本一覧やナビゲーションを組み合わせられます。[ページの構成](https://shinaps.github.io/devview/?part=site)に例を載せました。
 - `--site` を廃止しました。0.80.0 の `site.json` の内容は、文書と同名の JSON の `layout` に移し、`devview publish weekly.md -o index.html` のように書き出してください。
 - 公式サイトも左の境界から本文幅を調整でき、左に引き切ると全幅になります。コードのコピーは右端のアイコンにまとめました。
