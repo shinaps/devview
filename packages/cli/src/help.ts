@@ -48,8 +48,9 @@ ${links}`,
   [
     "publish",
     "文書を単一の HTML に保存",
-    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr]
+    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr [--previous previous.html]]
 
+--previous は前回のPR用HTMLと節ごとに比較し、追加・変更した節と削除した見出しを示します。
 --pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。select・deck・directory は本文直下に置いてください。操作デモは各状態の画像を用意してください。
 
 文書とデータを埋め込みます。複数の文書は同じ HTML で切り替えられます。

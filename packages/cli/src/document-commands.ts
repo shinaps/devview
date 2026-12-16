@@ -1,6 +1,6 @@
 import { colors as c } from "./runtime.js"
 import { execFileSync } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
+import { appendFileSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 import { docBodyProse, docProse, MAX_DOC_CHARS } from "@shinaps/devview-schema"
@@ -163,7 +163,7 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, quiet = false, write = true, pr = false): Promise<Loaded["spec"]> {
+async function publish(files: string[], out?: string, quiet = false, write = true, pr = false, previous?: string): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
@@ -198,7 +198,7 @@ async function publish(files: string[], out?: string, quiet = false, write = tru
     }
     try {
       const { prHtml } = await import("./pr-html.js")
-      built.html = await prHtml(built.html, vs[0].spec!.feature.title)
+      built.html = await prHtml(built.html, vs[0].spec!.feature.title, previous ? readFileSync(previous, "utf8") : undefined)
     } catch (error) {
       console.error((error as Error).message)
       return

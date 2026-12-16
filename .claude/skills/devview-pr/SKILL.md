@@ -19,7 +19,7 @@ owner/repo と番号は https://github.com/owner/repo/pull/番号 に直す。
 ## 資料を作る
 
 - plan の reports を資料単位、suggestions を候補にする。partial なら不足分を調べる。差分と実測を照合し、根拠のない節を省く。独立した資料だけ別名で作り、小さな変更は1件にまとめる。
-- review は reviewMap のディレクトリ別件数を手がかりに、実際の依存関係を追って読む順序と影響を図にする。行数を重要度とみなさない。code-tour は select の各項目に判断理由とSHA付きの行リンクを本文で置く。図やスライド内のリンクは画像になる。
+- review は reviewMap のディレクトリ別件数を手がかりに、実際の依存関係を追って読む順序と影響を図にする。行数を重要度とみなさない。code-tour は select の各項目に判断理由とSHA付きの行リンクを本文で置く。構成図の要素名やグラフの行名と同じ名前で本文に `[要素名](https://github.com/owner/repo/blob/完全なSHA/path#L10-L20)` を一意に置くと、図から行のURLを参照できる。
 - architecture は select の変更前後に同じ ID を使った構成図、必要なら手順図を添える。performance は単位・回数を揃え、差と変化率は stats、各回は chart、同じ起点の前後と遅い区間は trace にまとめる。
 - visual-diff は compare の左右に同寸法の画像を1枚ずつ置く。差分の強調は目視の補助。注釈付き画像は単独で置く。簡易デモは信頼できる React・Vue 等を通常版で操作し、確認した状態の画像を select に操作順に並べる。画像であることを明記。select・deck・directory は本文直下で使う。
 
@@ -31,6 +31,7 @@ owner/repo と番号は https://github.com/owner/repo/pull/番号 に直す。
 
 - 投稿者と閲覧者のそれぞれで Feature preview の Pull Request Artifacts を有効にする。投稿には GitHub公式拡張 github/gh-pr-artifact が必要。認証と投稿先を確認し、利用できないときは下書きを残して理由を報告。導入や権限変更を勝手に行わない。
 - 新規は英数字・日本語と空白で短い題を付ける。使用できない記号をCLIが置き換えたときは識別用の末尾8桁を含め、実際に返された名前で更新する。BASE_SHA と HEAD_SHA は分析開始時の完全なSHAに固定する。変更を検出したら再分析する。
+- 更新時に同じ資料の前版HTMLがあれば publish に `--previous previous.html` を加える。資料の節単位の比較で、コードの差分は別に確認する。削除した見出しも公開してよいか確認する。
 - 送信前に `gh pr-artifact list "$PR_URL" --commit all --json name,creator,number,url` で自分の資料を確認。同名なら更新、別名なら新規になる。更新時はタイトルが変わっても `--name` に元の資料名を渡す。更新対象が曖昧ならURLを聞く。改名は別URLになるため、明示された場合だけ別名で投稿し、元の資料は残す。
 - `devview pr "$PR_URL" report.html --base "$BASE_SHA" --head "$HEAD_SHA"` で投稿する。資料名を指定されたら `--name` を付ける。PR本文の変更、コメント追加、コミットやマージはしない。
 - 応答が不明なら `gh pr-artifact list "$PR_URL" --commit "$HEAD_SHA" --json number,name,creator,commitOid,body,url` で投稿者・名前・完全なSHA・今回のHTML本文を照合する。コミット未指定の結果も含むため、一覧にあるだけで成功としない。一致すれば再送せず、判定できない場合も重複送信を避ける。

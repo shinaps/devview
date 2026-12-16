@@ -1,4 +1,4 @@
-import { zoomEvents, zoomToggle } from "./pr-zoom.js"
+import { zoomToggle } from "./pr-zoom.js"
 import type { Locator } from "playwright-core"
 
 export const escapeText = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
@@ -57,10 +57,11 @@ export async function compareImages(part: Locator) {
     return canvas.toDataURL()
   })
   const images = [left, right]
-  return `<figure class="compare"><figcaption>${images.map((img, i) => escapeText(img.title || ["変更前", "変更後"][i])).join(" ／ ")}</figcaption>
-<label><input class="pair" type="checkbox"> 並べて見る</label>
-${diff ? `<label><input class="delta" type="checkbox"> 差分を強調</label>` : "<span>目立つ差分なし</span>"}
-<div>${images.map((img) => `<img alt="${escapeText(img.alt)}" src="${wrap(img.data)}">`).join("\n")}${diff ? `<img class="mask" alt="" src="${wrap(diff)}">` : ""}</div>
+  const sync = `onscroll="const other=this.nextElementSibling||this.previousElementSibling;if(other.scrollLeft!==this.scrollLeft)other.scrollLeft=this.scrollLeft;if(other.scrollTop!==this.scrollTop)other.scrollTop=this.scrollTop"`
+  return `<figure class="compare inspect"><figcaption>${images.map((img, i) => escapeText(img.title || ["変更前", "変更後"][i])).join(" ／ ")}</figcaption>
+<div class="tools"><label><input class="pair" type="checkbox"> 並べて見る</label>
+${diff ? `<label><input class="delta" type="checkbox"> 差分を強調</label>` : "<span>目立つ差分なし</span>"}${zoomToggle}</div>
+<div class="panes">${images.map((img, i) => `<div class="scroll" ${sync}><div class="canvas"><img draggable="false" alt="${escapeText(img.alt)}" src="${wrap(img.data)}">${i && diff ? `<img class="mask" draggable="false" alt="" src="${wrap(diff)}">` : ""}</div></div>`).join("")}</div>
 <input aria-label="比較位置" type="range" value="50" oninput="this.parentElement.style.setProperty('--split',this.value+'%')">
 ${images.map((img) => `<p>${escapeText(img.alt)}</p>`).join("")}</figure>`
 }
@@ -90,7 +91,15 @@ export async function notes(part: Locator) {
 
 // 図は SVG 画像として隔離する。埋め込むのは描画済みの要素と使われたスタイルだけで、文書の JS は実行しない。
 export async function figure(part: Locator) {
-  const alt = escapeText(await part.innerText())
+  // 一枚の画像は再撮影せず原寸を保つ。キャプション以外の本文があれば部品全体を描画する。
+  const photo = await part.evaluate((el) => {
+    const img = el.querySelector("img")
+    if (!img || el.querySelectorAll("img").length !== 1 || el.querySelector("svg:not(.lucide),canvas,iframe,a") || !/^data:image\/(png|webp|jpeg|gif);base64,/i.test(img.src))
+      return
+    const caption = (el as HTMLElement).innerText.trim()
+    if (!caption || caption === img.alt) return { src: img.src, alt: img.alt, caption }
+  })
+  const alt = escapeText(photo?.alt ?? (await part.innerText()))
   const vector = await part.evaluate((el) => {
     if (!el.querySelector(".react-flow,svg:not(.lucide),[data-block=chart]") || el.querySelector("img,canvas,iframe")) return
     const { width, height, left, top } = el.getBoundingClientRect()
@@ -104,6 +113,13 @@ export async function figure(part: Locator) {
     const columns = rows.shift()?.slice(1) ?? []
     const series = el.querySelector("[data-series-index]") && columns.length > 1 ? columns : []
     const bars = Array.from(el.querySelectorAll("[data-wf-bar]"))
+    // 同じ名前に複数の行き先があれば推測しない。リンクは本文でも読めるまま残す。
+    const sources = new Map<string, string>()
+    for (const a of el.closest("article")?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? []) {
+      if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[a-f0-9]{40}\/.+#L\d+(-L\d+)?$/i.test(a.href)) continue
+      const key = a.textContent?.trim() ?? ""
+      sources.set(key, sources.has(key) && sources.get(key) !== a.href ? "" : a.href)
+    }
     const hits = Array.from(el.querySelectorAll<HTMLElement>(".react-flow__node-comp,[data-chart-hit],[data-wf-bar]")).flatMap((node) => {
       const rect = node.getBoundingClientRect()
       const row = rows[node.dataset.chartHit === undefined ? bars.indexOf(node) : Number(node.dataset.chartHit)]
@@ -114,7 +130,17 @@ export async function figure(part: Locator) {
         : []
       const label = row ? [row[0], ...columns.map((name, i) => name + " " + row[i + 1])].join("  ·  ") : [node.innerText?.trim(), ...links].filter(Boolean).join("  ·  ")
       if (!label || !rect.width || !rect.height) return []
-      return [{ label, x: ((rect.left - left) * 100) / width, y: ((rect.top - top) * 100) / height, w: (rect.width * 100) / width, h: (rect.height * 100) / height }]
+      const key = row?.[0] ?? node.innerText?.trim().split("\n")[0]
+      return [
+        {
+          label,
+          source: sources.get(key),
+          x: ((rect.left - left) * 100) / width,
+          y: ((rect.top - top) * 100) / height,
+          w: (rect.width * 100) / width,
+          h: (rect.height * 100) / height,
+        },
+      ]
     })
     const focus = series.map((_, i) => `svg[data-focus="${i}"] [data-series-index]:not([data-series-index="${i}"]){opacity:.08!important}`).join("")
     const clone = el.cloneNode(true) as HTMLElement
@@ -138,25 +164,33 @@ export async function figure(part: Locator) {
     const css = Array.from(document.styleSheets, (s) => rules(s.cssRules))
       .join("")
       .replaceAll("]]>", "]]\\>")
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-theme="light" data-focus="">
-<style><![CDATA[${css} ${focus} *{animation:none!important;transition:none!important}]]></style>
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-focus="">
+<style><![CDATA[${css} :root{color-scheme:light dark} ${focus} *{animation:none!important;transition:none!important}]]></style>
 <foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" class="text-base text-ink bg-bg" style="container:doc / inline-size">${new XMLSerializer().serializeToString(clone)}</div></foreignObject></svg>`
     return { svg, hits, series }
   })
-  const src = vector
-    ? "data:image/svg+xml;base64," + wrap(Buffer.from(vector.svg).toString("base64"))
-    : "data:image/png;base64," + wrap((await part.screenshot({ animations: "disabled" })).toString("base64"))
+  const src = photo
+    ? wrap(photo.src)
+    : vector
+      ? "data:image/svg+xml;base64," + wrap(Buffer.from(vector.svg).toString("base64"))
+      : "data:image/png;base64," + wrap((await part.screenshot({ animations: "disabled" })).toString("base64"))
   const image = `<img draggable="false" alt="${alt}" src="${src}">`
   const buttons =
     vector?.hits
       .map(
-        ({ label, x, y, w, h }) =>
-          `<button aria-label="${escapeText(label)}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" onfocus="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onmouseenter="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onclick="this.focus()"></button>`,
+        ({ label, source, x, y, w, h }) =>
+          `<button ${source ? `data-source="${escapeText(source)}" title="コードを表示"` : ""} aria-label="${escapeText(label)}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%" onfocus="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onmouseenter="this.closest('figure').querySelector('output').textContent=this.ariaLabel" onclick="this.focus()"></button>`,
       )
       .join("") ?? ""
   // SVGは画像のまま、固定した属性の数値だけを切り替える。系列ごとの画像複製を避ける。
   const filter = vector?.series.length
     ? `<select aria-label="強調する系列" onchange="const img=this.closest('figure').querySelector('img');img.src='data:image/svg+xml;base64,'+btoa(atob(img.getAttribute('src').split(',')[1]).replace(/data-focus=&quot;[0-9]*&quot;/,'data-focus=&quot;'+this.value+'&quot;'))"><option value="">全系列</option>${vector.series.map((name, i) => `<option value="${i}">${escapeText(name)}</option>`).join("")}</select>`
     : ""
-  return `<figure class="inspect"><div class="tools">${filter}${zoomToggle}</div><div class="scroll" ${zoomEvents}><div class="canvas">${image}${buttons}</div></div>${buttons ? "<output></output>" : ""}</figure>`
+  const source = vector?.hits.some((hit) => hit.source)
+    ? `<div class="source" hidden><a target="_blank" rel="noopener noreferrer"></a><input readonly aria-label="コードのURL" onclick="this.select()" onfocus="this.select()"></div>`
+    : ""
+  const select = source
+    ? `onclick="const hit=event.target.closest('button[data-source]');const link=this.closest('figure').querySelector('.source');link.hidden=!hit;if(!hit)return;const a=link.firstElementChild;a.href=hit.dataset.source;a.textContent=a.pathname.split('/').slice(5).join('/')+a.hash;link.lastElementChild.value=a.href"`
+    : ""
+  return `<figure class="inspect"><div class="tools">${filter}${zoomToggle}</div><div class="scroll"><div class="canvas" ${select}>${image}${buttons}</div></div>${photo?.caption ? `<figcaption>${escapeText(photo.caption)}</figcaption>` : ""}${source}${buttons ? "<output></output>" : ""}</figure>`
 }

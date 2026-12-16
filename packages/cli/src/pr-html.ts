@@ -1,3 +1,4 @@
+import { sections } from "./pr-sections.js"
 import { prStyles } from "./pr-styles.js"
 import { compareImages, notes, escapeText, figure } from "./pr-figures.js"
 import { launchBrowser } from "./image-browser.js"
@@ -5,7 +6,8 @@ import { launchBrowser } from "./image-browser.js"
 export const marker = '<!doctype html>\n<html lang="ja" data-devview-pr>'
 
 // GitHub は最初にソースを表示する。ビューア全体の構文強調とプレビュー内の JS 実行を避ける。
-export async function prHtml(html: string, title: string) {
+export async function prHtml(html: string, title: string, previous?: string) {
+  if (previous !== undefined && !previous.startsWith(marker)) throw new Error("--previous には前回のPR用HTMLを指定してください。")
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 1000 }, colorScheme: "light" })
@@ -25,13 +27,14 @@ export async function prHtml(html: string, title: string) {
     }
     await ready()
     const parts = article.locator(":scope > *")
-    const output = [
-      marker,
+    const header =
+      marker +
+      "\n" +
       `<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeText(title)}</title>
 <style>
 ${prStyles}
-</style><body><h1>${escapeText(title)}</h1>`,
-    ]
+</style><body><h1>${escapeText(title)}</h1>`
+    const output: string[] = []
     for (const item of await page.locator("main header:has(> h1) > h1 ~ *").all()) {
       const value = await item.innerText()
       if (value.trim()) output.push(`<p>${escapeText(value)}</p>`)
@@ -70,7 +73,7 @@ ${prStyles}
         select++
       } else output.push(await snapshot(part))
     }
-    return output.join("\n") + "\n</body></html>"
+    return header + (await sections(page, output.join("\n"), previous)) + "\n</body></html>"
   } finally {
     await browser.close()
   }
