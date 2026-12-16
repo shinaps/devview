@@ -119,10 +119,6 @@ try {
   run("git", ["fetch", "-q", "origin", "main"])
   const published = ok("git", ["merge-base", "--is-ancestor", commit, "origin/main"])
   if (!published && !ok("git", ["merge-base", "--is-ancestor", "origin/main", commit])) die("検証中に origin/main が進みました。公開前に履歴を確認してください。")
-  if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
-  if (out("git", ["rev-parse", `refs/tags/${tag}^{commit}`]) !== commit) die(`${tag} が配布するコミットと一致しません`)
-  if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
-  else run("git", ["fetch", "-q", "origin", `refs/tags/${tag}:refs/tags/${tag}`])
   // 初回は配布物を添えて公開し、再開時も別の版のビルドを既存タグに載せない。
   const released = ok("gh", ["release", "view", tag])
   const release = released ? JSON.parse(out("gh", ["release", "view", tag, "--json", "assets,isDraft"])) : undefined
@@ -136,6 +132,13 @@ try {
   if (assets.length) {
     if (out("git", ["rev-parse", "HEAD"]) !== commit) die("配布ファイルは対象コミットで作成してください")
     run("bun", ["run", "bundle"])
+  }
+  // 配布物を作れなかった版のタグが公開されると、修正後に同じ版で再開できない。
+  if (!hasTag()) run("git", ["tag", "-a", tag, "-m", `devview ${next}`, commit])
+  if (out("git", ["rev-parse", `refs/tags/${tag}^{commit}`]) !== commit) die(`${tag} が配布するコミットと一致しません`)
+  if (!remoteTag()) run("git", ["push", "-q", "origin", tag])
+  else run("git", ["fetch", "-q", "origin", `refs/tags/${tag}:refs/tags/${tag}`])
+  if (assets.length) {
     if (released) run("gh", ["release", "upload", tag, ...assets])
     else
       run("gh", [

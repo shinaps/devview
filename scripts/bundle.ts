@@ -64,22 +64,10 @@ try {
     // Bun は外部 import の属性を落とすため、Wrangler 用の Text モジュールを出力に直接指定する。
     banner: 'import template from "../../viewer/dist/index.html" with { type: "text" };',
   })
-  execFileSync("bun", [
-    "x",
-    "tsrs",
-    "-p",
-    "packages/cli",
-    "--rootDir",
-    "packages/cli/src",
-    "--noEmit",
-    "false",
-    "--declaration",
-    "--emitDeclarationOnly",
-    "--outDir",
-    join(dir, "types"),
-  ])
+  // CLI の図の一覧は viewer のコードも参照する。型の出力先でもリポジトリの配置を保ち、公開する型だけを取り出す。
+  execFileSync("bun", ["x", "tsrs", "-p", "packages/cli", "--rootDir", ".", "--noEmit", "false", "--declaration", "--emitDeclarationOnly", "--outDir", join(dir, "types")])
   const types = ["render", "render-types", "cloudflare"].map((name) => "packages/cli/src/" + name + ".d.ts")
-  for (const path of types) cpSync(join(dir, "types", path.split("/").pop()!), join(stage, path))
+  for (const path of types) cpSync(join(dir, "types", path), join(stage, path))
   const entryOf = (path: string) => ({ types: "./" + path + ".d.ts", import: "./" + path + ".js" })
   const manifest = {
     exports: { ".": entryOf(entry), "./cloudflare": entryOf(cloudflare) },
