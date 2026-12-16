@@ -58,7 +58,7 @@ function expressionTable(kind: "choose" | "how"): string {
 
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
 const parts = [
-  ...["SKILL.md", "../devview-review/SKILL.md", "../devview-pr/SKILL.md"].map((file) => ({
+  ...["SKILL.md", "../devview-review/SKILL.md"].map((file) => ({
     file,
     start: "<!-- CLI -->",
     end: "<!-- /CLI -->",

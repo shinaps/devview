@@ -9,12 +9,10 @@ const links = `DEVVIEW_PREVIEWS=1  preview のURLとOGP画像を取得（既定�
 const commands: [name: string, purpose: string, usage: string][] = [
   [
     "pr",
-    "GitHub PR の資料を計画・添付",
-    `${cli} pr plan <PR-URL>
-${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
+    "GitHub PR の資料を添付",
+    `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
 
-plan は変更ファイルとタイトルから資料の候補を JSON で返します。投稿しません。
-plan は資料のまとめ方と変更範囲を返します。資料名の使えない記号は自動で整形します。
+資料名の使えない記号は自動で整形します。
 添付には分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
 既定は文書タイトルです。同じ投稿者・同じ資料名なら更新、別名なら新規作成します。HTML の全内容が PR の閲覧者に共有されます。`,
   ],
@@ -48,9 +46,8 @@ ${links}`,
   [
     "publish",
     "文書を単一の HTML に保存",
-    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr [--previous previous.html]]
+    `${cli} publish <file...> [-o out.html] [--no-link-icons] [--pr]
 
---previous は前回のPR用HTMLと節ごとに比較し、追加・変更した節と削除した見出しを示します。
 --pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。select・deck・directory は本文直下に置いてください。操作デモは各状態の画像を用意してください。
 
 文書とデータを埋め込みます。複数の文書は同じ HTML で切り替えられます。
@@ -100,7 +97,7 @@ Azure の規約を読んで同意した場合だけ --accept azure を指定し�
 ]
 if (bunx) {
   commands.push(["setup", "従来の方法でスキルを登録（移行用）", `${cli} setup`])
-  commands.push(["skill", "スキルの手順のパスを表示", `${cli} skill devview|devview-review|devview-pr`])
+  commands.push(["skill", "スキルの手順のパスを表示", `${cli} skill devview|devview-review`])
 }
 
 export const help = [

@@ -22,7 +22,7 @@ bunx --bun skills add shinaps/devview -g -a claude-code codex
 
 ```sh
 bunx --bun skills check -g
-bunx --bun skills update -g devview devview-review devview-pr
+bunx --bun skills update -g devview devview-review
 ```
 
 Skills CLI と DevView の起動コマンドは npm から取得します。ログインは不要です。
@@ -67,18 +67,12 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 ```text
 /devview このブランチの変更を実装レビューにまとめて
 /devview-review .devview/review.md をレビューして
-/devview-pr <PRのURL> の変更を調べて資料を添付して
+/devview <PRのURL> の変更を調べて資料を添付して
 ```
 
 [devview](.claude/skills/devview/SKILL.md) は文書を作って表示します。[devview-review](.claude/skills/devview-review/SKILL.md) は既存の文書を読み、内容と見せ方の改善点を返します。
 
-[devview-pr](.claude/skills/devview-pr/SKILL.md) は既存の PR を調査し、依頼された場合だけ GitHub の Artifacts に資料を添付します。資料名は文書タイトルが既定です。`devview pr` の `--name` で指定でき、同じ投稿者が同じ名前で添付すると履歴を保って更新します。
-
-`devview pr plan <PRのURL>` は画面比較・性能・構成図・コードの読み方・レビューから資料の候補を選び、ファイルの重なりに応じたまとめ方とディレクトリごとの変更量を返します。投稿はしません。
-
-`devview publish report.md --pr` は Chrome で1ページの資料を作ります。図の全面表示とピンチ拡大、比較画像の同期ズーム、グラフの系列強調、トレースの内訳に対応します。
-
-更新時は `--previous 前回.html` を付けると、目次から資料の変更箇所に移れます。比較は見出し単位で、削除した見出しも表示します。
+PR の資料も `devview` で作れます。添付を依頼したときだけ [GitHub への出力手順](.claude/skills/devview/github.md) に従って投稿します。同じ投稿者が同じ資料名で添付すると、同じ URL に新しい版が追加されます。
 
 GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifacts タブで目のアイコンを押すと表示できます。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
 

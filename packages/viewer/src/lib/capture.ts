@@ -297,7 +297,7 @@ async function drawPart(part: HTMLElement, titleText: string): Promise<HTMLCanva
  *   折り返すと形の崩れる横に送る図は、上限を越えて広げる
  * どの場合も、はみ出しを切らない。返すのは中身の幅(px)
  */
-function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
+function fitWide(s: Pick<Sheet, "style" | "doc">, units: HTMLElement[], base: number): number {
   const cap = Math.max(base, wideCap())
   const unitOf = (e: Element) => units.find((u) => u.contains(e))!
   const grow = (u: HTMLElement, by: number, limit = cap) => {
@@ -354,7 +354,7 @@ function fitWide(s: Sheet, units: HTMLElement[], base: number): number {
  * コードを折り返して組む(CodeFence の、前後の比較の中での折り返す組み方に揃える)。行の字は pre-wrap と語の途中の折り返しで、
  * 1行の高さに決めた行の箱は高さを中身に合わせ(1行の高さは下限に残す)、行の格子(行番号の列と行の列)は行の列を残りの幅にする
  */
-function wrapCode(s: Sheet, pre: HTMLElement) {
+function wrapCode(s: Pick<Sheet, "style">, pre: HTMLElement) {
   for (const e of [pre, ...pre.querySelectorAll<HTMLElement>("*")]) {
     const cs = s.style(e)
     if (cs.whiteSpace === "pre") e.style.whiteSpace = "pre-wrap"
@@ -838,6 +838,13 @@ async function decodedSize(blob: Blob) {
   return size
 }
 export const captureApi: Window["__devviewCapture"] = {
+  // CLI の書き出し専用ページでも画像保存と同じ幅に広げる。表示中の文書には適用しない。
+  fit: async (el) => {
+    const width = el.offsetWidth
+    const fitted = fitWide({ doc: document, style: (node) => getComputedStyle(node) }, [el], width)
+    // 幅が変わった図は ResizeObserver による再配置を待ってから座標を読む。
+    if (fitted > width) await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  },
   list: () =>
     captureParts().map(({ name, ids, title, heading, item, el }) => ({
       name,

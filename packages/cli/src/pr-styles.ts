@@ -22,8 +22,7 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
 body:has(.wide:checked){overflow:hidden}
 .toc{position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;padding:.5rem 0}
 .toc select{font:inherit;max-width:100%}
-main>section{scroll-margin-top:5rem}
-main:has(.only:checked)>section.unchanged{display:none}
+main>div[id]{scroll-margin-top:4rem}
 .pins>div{container-type:inline-size;position:relative;margin-right:32px;display:grid;align-items:center}
 .pins img{margin:0;width:100%}
 .pins svg{position:absolute;inset:0;width:100%;height:100%;stroke:#196add;stroke-width:1.5;pointer-events:none}

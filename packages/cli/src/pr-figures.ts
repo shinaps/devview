@@ -1,3 +1,4 @@
+import type {} from "../../viewer/src/lib/capture-api.ts"
 import { zoomToggle } from "./pr-zoom.js"
 import type { Locator } from "playwright-core"
 
@@ -92,7 +93,8 @@ export async function notes(part: Locator) {
 // 図は SVG 画像として隔離する。埋め込むのは描画済みの要素と使われたスタイルだけで、文書の JS は実行しない。
 export async function figure(part: Locator) {
   // 一枚の画像は再撮影せず原寸を保つ。キャプション以外の本文があれば部品全体を描画する。
-  const photo = await part.evaluate((el) => {
+  const photo = await part.evaluate(async (el) => {
+    if (el instanceof HTMLElement) await window.__devviewCapture!.fit(el)
     const img = el.querySelector("img")
     if (!img || el.querySelectorAll("img").length !== 1 || el.querySelector("svg:not(.lucide),canvas,iframe,a") || !/^data:image\/(png|webp|jpeg|gif);base64,/i.test(img.src))
       return

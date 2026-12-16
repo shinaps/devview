@@ -27,7 +27,6 @@ try {
     "packages/cli/dist/vue.js",
     ".claude/skills/devview",
     ".claude/skills/devview-review",
-    ".claude/skills/devview-pr",
     "catalog",
   ]) {
     cpSync(path, join(stage, path), { recursive: true, verbatimSymlinks: true })
@@ -40,7 +39,7 @@ try {
   const installed = join(dir, ".local/bin/devview")
   if (execFileSync(installed, ["--version"], { ...opts, encoding: "utf8" }).trim() !== version) throw new Error("配布版のバージョンが一致しません")
   for (const client of [".claude", ".agents"]) {
-    for (const skill of ["devview", "devview-review", "devview-pr"]) realpathSync(join(dir, client, "skills", skill, "catalog.md"))
+    for (const skill of ["devview", "devview-review"]) realpathSync(join(dir, client, "skills", skill, "catalog.md"))
   }
   execFileSync(installed, ["catalog"], opts)
   if (!readFileSync(join(dir, "devview-catalog.html")).equals(readFileSync("dist/site/index.html"))) throw new Error("配布版の部品ガイドとサイトが一致しません")
@@ -50,7 +49,7 @@ try {
   writeFileSync(join(cli, "package.json"), JSON.stringify({ version, type: "module", bunx: true }))
   const skills = ".claude/skills"
   rmSync(join(stage, skills), { recursive: true })
-  for (const skill of ["devview", "devview-review", "devview-pr"]) {
+  for (const skill of ["devview", "devview-review"]) {
     cpSync(join(skills, skill), join(stage, skills, skill), { recursive: true, dereference: true })
   }
   // ライブラリはインストールした版のビューアを使う。描画時に最新版を取りに行かない。
@@ -142,7 +141,7 @@ Requires Chrome or Chromium. [Cloudflare Workers](https://github.com/shinaps/dev
   // 分割した文書処理も、配布物だけで読み込めることを確かめる。
   invoke("check", resolve("examples/order-payments.md"))
   invoke("setup")
-  for (const skill of ["devview", "devview-review", "devview-pr"]) {
+  for (const skill of ["devview", "devview-review"]) {
     const path = invoke("skill", skill)
     realpathSync(path)
     realpathSync(join(path, "..", "catalog.md"))

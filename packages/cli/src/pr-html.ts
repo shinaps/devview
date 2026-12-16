@@ -1,13 +1,12 @@
-import { sections } from "./pr-sections.js"
+import { zoomEvents } from "./pr-zoom.js"
 import { prStyles } from "./pr-styles.js"
 import { compareImages, notes, escapeText, figure } from "./pr-figures.js"
 import { launchBrowser } from "./image-browser.js"
 
 export const marker = '<!doctype html>\n<html lang="ja" data-devview-pr>'
 
-// GitHub は最初にソースを表示する。ビューア全体の構文強調とプレビュー内の JS 実行を避ける。
-export async function prHtml(html: string, title: string, previous?: string) {
-  if (previous !== undefined && !previous.startsWith(marker)) throw new Error("--previous には前回のPR用HTMLを指定してください。")
+// 通常版の描画結果を使い、ソース表示の重いプレビューにはビューア本体を埋め込まない。
+export async function prHtml(html: string, title: string) {
   const browser = await launchBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 1000 }, colorScheme: "light" })
@@ -41,8 +40,11 @@ ${prStyles}
     }
     if ((await article.locator("[data-select-count]").count()) !== (await article.locator(":scope > [data-select-count]").count()))
       throw new Error("PR用の切り替えは本文直下の select・deck・directory だけに対応しています。")
+    // タブ内の見出しは表示中の項目に依存するため、本文直下だけ目次に載せる。
+    const names = await parts.evaluateAll((nodes) => nodes.map((node) => (node.matches("h2,h3,h4") ? (node.getAttribute("data-heading-text") ?? node.textContent?.trim()) : null)))
+    const headings: string[] = []
     let select = 0
-    for (const part of await parts.all()) {
+    for (const [index, part] of (await parts.all()).entries()) {
       if (await part.getAttribute("data-select-count")) {
         const kind = await part.getAttribute("data-block")
         output.push("<div class=\"choices\" onchange=\"const range=this.querySelector('nav input');if(range)range.value=this.querySelector('input[type=radio]:checked').value\">")
@@ -71,9 +73,22 @@ ${prStyles}
         }
         output.push("</div>")
         select++
-      } else output.push(await snapshot(part))
+      } else {
+        const html = await snapshot(part)
+        const name = names[index]
+        if (html && name) {
+          // 数式入りの見出しは画像になるので、変換後のタグ名に依存しない。
+          const id = "heading-" + index
+          headings.push(`<option value="${id}">${escapeText(name)}</option>`)
+          output.push(`<div id="${id}">${html}</div>`)
+        } else output.push(html)
+      }
     }
-    return header + (await sections(page, output.join("\n"), previous)) + "\n</body></html>"
+    const toc =
+      headings.length > 1
+        ? `<nav class="toc"><select aria-label="目次" onchange="document.getElementById(this.value).scrollIntoView();this.selectedIndex=0"><option disabled selected>目次</option>${headings.join("")}</select></nav>`
+        : ""
+    return header + `<main ${zoomEvents}>${toc}${output.join("\n")}</main></body></html>`
   } finally {
     await browser.close()
   }
