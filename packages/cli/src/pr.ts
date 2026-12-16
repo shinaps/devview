@@ -2,11 +2,20 @@ import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { marker } from "./pr-html.js"
 
-export function attachReport(url: string, path: string, base: string, head: string) {
+export function attachReport(url: string, path: string, base: string, head: string, name?: string) {
   // リポジトリ外からも実行できるようにし、gh のブランチ名による暗黙の PR 選択を避ける。
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url)) throw new Error("GitHub の PR URL を指定してください。")
   const html = readFileSync(path, "utf8")
   if (!html.startsWith(marker)) throw new Error("devview publish --pr で作成した HTML を指定してください。")
+  // publish --pr が title に書いた文字参照だけを一度戻す。投稿者と名前が更新のキーになる。
+  const title = html
+    .match(/<title>([^<]*)<\/title>/)?.[1]
+    ?.replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+  const artifact = (name ?? title)?.trim()
+  if (!artifact) throw new Error("--name で資料名を指定してください。")
   const revision = () => JSON.parse(execFileSync("gh", ["pr", "view", url, "--json", "baseRefOid,headRefOid"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }))
   const matches = () => {
     const pr = revision()
@@ -15,7 +24,7 @@ export function attachReport(url: string, path: string, base: string, head: stri
   if (!matches()) throw new Error("PR の base または head が分析時と異なります。再分析してください。")
   // 確認済みの HTML だけを送る。送信中の push でも新しい head に古い資料を関連付けない。
   try {
-    execFileSync("gh", ["pr-artifact", "publish", url, "--name", "DevView", "--commit", head, "--type", "embedded_html", "--body-file", "-"], {
+    execFileSync("gh", ["pr-artifact", "publish", url, "--name", artifact, "--commit", head, "--type", "embedded_html", "--body-file", "-"], {
       input: html,
       stdio: ["pipe", "inherit", "inherit"],
     })

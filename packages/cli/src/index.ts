@@ -42,6 +42,7 @@ switch (cmd) {
     console.log(VERSION)
     process.exit(0)
   case "pr": {
+    const name = flag("--name", "資料名")
     const base = flag("--base", "SHA")
     const head = flag("--head", "SHA")
     if (!base || !head || args.length !== 2) {
@@ -50,7 +51,7 @@ switch (cmd) {
     }
     try {
       const { attachReport } = await import("./pr.js")
-      attachReport(args[0], args[1], base, head)
+      attachReport(args[0], args[1], base, head, name)
     } catch (e) {
       console.error((e as Error).message)
       process.exit(1)

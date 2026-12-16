@@ -10,10 +10,10 @@ const commands: [name: string, purpose: string, usage: string][] = [
   [
     "pr",
     "確認済みの PR 用 HTML を GitHub PR に添付",
-    `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA>
+    `${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
 
 分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
-同じ投稿者の DevView を更新します。HTML の全内容が PR の閲覧者に共有されます。`,
+既定は文書タイトルです。同じ投稿者・同じ資料名なら更新、別名なら新規作成します。HTML の全内容が PR の閲覧者に共有されます。`,
   ],
   ["recipe", "開発時間・コードの構成・変更の集中を可視化", recipeHelp],
   [
