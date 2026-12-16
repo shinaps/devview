@@ -397,10 +397,18 @@ const eachDoc = async (label, viewport, files, check) => {
     .catch(() => {})
   for (const f of files) {
     const t = performance.now()
-    const ok = await switchDoc(page, docId(f)).then(
-      () => true,
-      (e) => (failures.push(`[${label} ${f.split("/").pop()}] ${e.message.split("\n")[0]}`), false),
-    )
+    // メニューの操作は checkFrame で確かめる。図の照合では、見本ごとにメニューを開く待ち時間を省き、履歴から文書を復元する経路を使う。
+    const id = docId(f)
+    await page.evaluate((doc) => {
+      history.replaceState(null, "", "?doc=" + encodeURIComponent(doc))
+      dispatchEvent(new PopStateEvent("popstate"))
+    }, id)
+    const ok = await page
+      .waitForFunction((doc) => document.querySelector("main article")?.getAttribute("data-doc-id") === doc, id, { timeout: 10000 })
+      .then(
+        () => true,
+        (e) => (failures.push(`[${label} ${f.split("/").pop()}] ${e.message.split("\n")[0]}`), false),
+      )
     const t1 = performance.now()
     if (ok) await check(f, page)
     if (process.env.SMOKE_TIME)
