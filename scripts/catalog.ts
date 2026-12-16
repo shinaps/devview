@@ -6,10 +6,10 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { documentData, inlineData, guideHtml } from "../packages/cli/src/html.ts"
-import { latestCommand, type Guide, docImages, parseDoc } from "../packages/schema/src/index.ts"
-import { guidePages } from "./guide-pages.ts"
-import { recipes } from "../packages/cli/src/recipes/menu.ts"
+import { documentData } from "../packages/cli/src/html.ts"
+import { docImages, parseDoc } from "../packages/schema/src/index.ts"
+import { officialSite } from "./guide-pages.ts"
+
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
 import { replaceOutput } from "./build-output.ts"
@@ -293,6 +293,8 @@ try {
   writeFileSync(md, process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
   // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
   // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
+  const definition = join(dir, "site.json")
+  if (!process.argv.includes("--flat")) writeFileSync(definition, JSON.stringify(officialSite(catalogItems(parts))))
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
   execFileSync(
     process.execPath,
@@ -301,7 +303,9 @@ try {
       "publish",
       file,
       join(root, "examples/infra-multicloud.json"),
-      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
+      ...(process.argv.includes("--flat")
+        ? []
+        : ["--site", definition, join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
       "-o",
       out,
     ],
@@ -312,18 +316,13 @@ try {
   )
   if (!process.argv.includes("--flat")) {
     const html = readFileSync(out, "utf8")
-    const guide: Guide = {
-      pages: guidePages(),
-      items: catalogItems(parts),
-      recipes: recipes.map((x) => ({ ...x, source: readFileSync(join(root, "catalog/recipes", x.key + ".md"), "utf8").replace(/^devview recipe /gm, latestCommand + " recipe ") })),
-    }
-    const data = inlineData({ ...JSON.parse(documentData(html)), guide })
+    const data = documentData(html)
     if (bundled) {
       const dist = join(root, "packages/cli/dist")
       replaceOutput(join(dist, "catalog.json"), data)
     }
     const site = bundled ? (i >= 0 ? resolve(process.argv[i + 1]) : join(root, "dist/site/index.html")) : out
-    replaceOutput(site, guideHtml(html, data))
+    if (site !== out) replaceOutput(site, html)
     console.log("DevView ガイド  " + site)
   }
 } finally {

@@ -80,12 +80,24 @@ export function fromRaw(raw: unknown, source: Loaded["source"], extra?: Partial<
 
 let bundle: Published<LanguageRegistration> | null | undefined
 
+// サイトの本文に指定された文書の画像・参照・操作デモも、その文書のモデルで解決する。
+export function siteDocument(initial: Loaded, id?: string) {
+  const hit = id && id !== initial.currentId && bundle?.specs.find((x) => x.spec.feature.id === id)
+  if (hit) return fromRaw(hit.spec, "embedded", { guide: initial.guide }, { ...hit, previews: bundle?.previews, runtimes: bundle?.runtimes })
+  return { ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }
+}
+
 /** 読み込み順: 埋め込み(publish) → serve の API → 同梱サンプル */
 export async function loadSpec(wantId?: string, file?: string, signal?: AbortSignal): Promise<Loaded> {
   // publish は検証を通った文書だけを保存する。一覧はその題名から作り、表示していない
   // 文書の描画モデルや検証用の複製をページの存続中ずっと保持しない。
   if (bundle === undefined) {
     bundle = embedded()
+    // 配布ファイルには文書本文を一度だけ格納し、検索にも同じ本文を使う。
+    if (bundle?.guide)
+      for (const page of bundle.guide.pages) {
+        if (page.document) page.source = bundle.specs.find((x) => x.spec.feature.id === page.document)?.spec.doc
+      }
     registerGrammars(undefined, bundle?.grammars)
     registerCloudIcons(bundle?.icons)
     registerLinkIcons(bundle?.linkIcons)

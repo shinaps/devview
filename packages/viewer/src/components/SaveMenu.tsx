@@ -96,7 +96,7 @@ export function SaveMenu({ data, example }: { data: Pick<Loaded, "model" | "sour
           text = import.meta.env.DEV && guide ? await fetch("/devview-guide.html").then((r) => (r.ok ? r.text() : "")) : (originalHtml() ?? "")
           if (!text) throw new Error("このページには文書のデータがありません")
           // 何枚かの文書をまとめた HTML は、開くと最初の文書が出るので、publish の既定と同じく最初の文書の名前にする
-          id = guide ? "devview" : (specs[0]?.id ?? currentId)
+          id = guide ? guide.title : (specs[0]?.id ?? currentId)
         } else {
           id = currentId
           const res = await fetch(`/api/specs/${encodeURIComponent(id)}/html`)

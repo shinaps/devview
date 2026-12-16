@@ -1,32 +1,34 @@
 import type { Guide } from "@shinaps/devview-schema"
-import { ArrowLeft, ArrowRight, Search, PanelsTopLeft } from "lucide-react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useReducer, type ReactNode } from "react"
-import { ReaderFrame, pageLink } from "@/components/ReaderFrame"
+import { ArrowLeft, ArrowRight, Search } from "lucide-react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useReducer } from "react"
+import { ReaderFrame, pageLink, NavLabel } from "@/components/ReaderFrame"
 import { buttonVariants } from "@/components/ui/button"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ReaderActions } from "@/components/Shell"
 import { CopyMenu } from "@/components/CopyMenu"
 import { SpecProvider } from "@/lib/store"
 import type { Loaded } from "@/lib/model"
-import { Detail, RecipePage } from "./GuidePages"
-import { Overview, Manual, integrations, TopNav } from "./Manual"
+import { Detail } from "./GuidePages"
+import { Manual, TopNav } from "./Manual"
 import { guideSearch } from "./search"
 import { Gallery } from "./Gallery"
-import { reader, partURL, movedExample } from "./links"
+import { siteDocument } from "@/lib/load"
+import { partURL, movedExample } from "./links"
 
 // 見本の高さや移動先の名前が変わっても、同じ位置で続けてページを送れるようにする。
 function PartPager({ guide, index }: { guide: Guide; index: number }) {
+  const gallery = guide.pages.find((x) => x.gallery)!
   return (
-    <nav aria-label="部品の移動" className="flex shrink-0 gap-0.5">
+    <nav aria-label="見本の移動" className="flex shrink-0 gap-0.5">
       {([-1, 1] as const).map((step) => {
         const destination = guide.items[index + step]
-        const label = (step < 0 ? "前へ" : "次へ") + "（" + (destination?.name ?? "部品一覧") + "）"
+        const label = (step < 0 ? "前へ" : "次へ") + "（" + (destination?.name ?? gallery.title) + "）"
         return (
           <a
             key={step}
             data-guide
             rel={step < 0 ? "prev" : "next"}
-            href={partURL(destination?.key ?? "components")}
+            href={partURL(destination?.key ?? gallery.key)}
             aria-label={label}
             title={label}
             className={buttonVariants({ variant: "ghost", size: "icon" })}
@@ -39,47 +41,31 @@ function PartPager({ guide, index }: { guide: Guide; index: number }) {
   )
 }
 
-const current = () => {
+const current = (guide: Guide) => {
   const params = new URLSearchParams(location.search)
   const part = params.get("part") ?? "",
     example = params.get("example") ?? undefined
-  return movedExample(part, example) ?? { part, example }
+  return movedExample(guide.aliases, part, example) ?? { part, example }
 }
 
-function Sidebar({ guide, active }: { guide: Guide; active: string }) {
-  const { items, recipes, pages = [] } = guide
-  const link = (part: string, children: ReactNode) => (
+function Sidebar({ guide, active }: { guide: Guide; active?: string }) {
+  const groups = new Map<string, string[][]>()
+  for (const entry of [...guide.pages, ...guide.items]) {
+    const group = entry.group ?? ""
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group)!.push([entry.key, "name" in entry ? entry.name : entry.title])
+  }
+  const link = (part: string, children: string) => (
     <a key={part} data-guide href={partURL(part)} aria-current={part === active ? "page" : undefined} className={pageLink}>
-      {children}
+      <NavLabel text={children} />
     </a>
   )
   return (
     <nav aria-label="ガイド" className="space-y-6 pb-12">
-      <div>
-        {link("", "概要")}
-        {pages.filter((x) => !integrations.includes(x.key)).map((x) => link(x.key, x.title))}
-      </div>
-      <section>
-        <h2 className="mb-1.5 px-3 text-sm font-semibold">外部連携</h2>
-        {pages.filter((x) => integrations.includes(x.key)).map((x) => link(x.key, x.title))}
-      </section>
-      <section>
-        {link(
-          "components",
-          <>
-            <PanelsTopLeft className="size-4" />
-            部品一覧
-          </>,
-        )}
-      </section>
-      <section>
-        <h2 className="mb-1.5 px-3 text-sm font-semibold">分析レシピ</h2>
-        {recipes.map((x) => link("recipe-" + x.key, x.title))}
-      </section>
-      {[...new Set(items.map((x) => x.group))].map((group) => (
-        <section key={group}>
-          <h2 className="mb-1.5 px-3 text-sm font-semibold">{group}</h2>
-          {items.filter((x) => x.group === group).map((x) => link(x.key, x.name))}
+      {Array.from(groups, ([name, entries]) => (
+        <section key={name}>
+          {name && <h2 className="mb-1.5 px-3 text-sm font-semibold">{name}</h2>}
+          {entries.map(([key, title]) => link(key, title))}
         </section>
       ))}
     </nav>
@@ -88,7 +74,7 @@ function Sidebar({ guide, active }: { guide: Guide; active: string }) {
 
 export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded }) {
   // 同じ部品でも検索経由で開き直した履歴には、別々の読み位置がある。
-  const initialPlace = { ...current(), query: "", top: 0, beforeSearch: 0, visit: 0 }
+  const initialPlace = { ...current(guide), query: "", top: 0, beforeSearch: 0, visit: 0 }
   // メニュー操作では本文を保つ。同じ部品への再移動時には、直前の選択を持ち越さず URL の見本から開く。
   const [place, setPlace] = useReducer((prev: typeof initialPlace, next: Omit<typeof initialPlace, "visit">) => ({ ...next, visit: prev.visit + 1 }), initialPlace)
   const { part, query, top, beforeSearch } = place
@@ -106,17 +92,17 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     const origin = query.trim() ? beforeSearch : (main.current?.scrollTop ?? 0)
     // 検索前も現在も先頭なら scrollend は発生しない。
     if (!next.trim()) savePlace("", origin)
-    setPlace({ ...current(), query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
+    setPlace({ ...current(guide), query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
   }
   const item = guide.items.find((i) => i.key === part)
-  const recipe = guide.recipes.find((x) => "recipe-" + x.key === part)
+  const gallery = guide.pages.find((x) => x.gallery)
   const find = useMemo(() => guideSearch(guide), [guide])
   const visible = useMemo(() => find(query), [find, query])
-  const page = guide.pages?.find((x) => x.key === part)
-  const browsing = !!query.trim() || part === "components"
+  const page = guide.pages.find((x) => x.key === part) ?? guide.pages.find((x) => !x.key)!
+  const browsing = !!query.trim() || (!item && page.gallery === true)
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
-      setPlace({ ...current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
+      setPlace({ ...current(guide), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
     }
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -131,9 +117,9 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
       removeEventListener("popstate", pop)
       removeEventListener("keydown", key)
     }
-  }, [])
+  }, [guide])
   useLayoutEffect(() => {
-    document.title = (query ? "検索" : (item?.name ?? recipe?.title ?? page?.title ?? (browsing ? "部品一覧" : "概要"))) + " – DevView"
+    document.title = (query.trim() ? "検索" : (item?.name ?? page.title)) + " – " + guide.title
     const el = main.current!
     el.scrollTop = top
     // 非同期で図が広がるまで、元の位置がスクロール範囲の外にある場合だけ待つ。
@@ -148,9 +134,10 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
     })
     for (const child of el.children) observer.observe(child)
     return () => observer.disconnect()
-  }, [place, item, recipe, page, browsing, query, top])
-  const single = useMemo(() => ({ ...initial, specs: initial.specs.filter((x) => x.id === initial.currentId) }), [initial])
-  const active = query.trim() ? "search" : part
+  }, [place, item, page, guide, query, top])
+  const doc = !browsing && !item ? page.document : undefined
+  const single = useMemo(() => siteDocument(initial, doc), [initial, doc])
+  const active = query.trim() ? undefined : (item?.key ?? page.key)
   const nav = useMemo(() => <Sidebar guide={guide} active={active} />, [guide, active])
   return (
     <TooltipProvider>
@@ -171,7 +158,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
               return
             }
           }
-          setPlace({ ...current(), query: "", top: 0, beforeSearch: 0 })
+          setPlace({ ...current(guide), query: "", top: 0, beforeSearch: 0 })
           // キーボードでも Enter を繰り返せるよう、ページ送りにフォーカスを残す。
           if ((a.rel !== "prev" && a.rel !== "next") || !next.search) main.current?.focus({ preventScroll: true })
         }}
@@ -181,7 +168,7 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
           nav={nav}
           toolbar={
             <>
-              <TopNav active={active} component={!!item} />
+              <TopNav guide={guide} active={!browsing && item ? gallery?.key : active} />
               {!browsing && item && <PartPager guide={guide} index={guide.items.indexOf(item)} />}
               <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[22.5rem]/bar:order-last @max-[22.5rem]/bar:basis-full @max-[22.5rem]/bar:mb-2">
                 <Search className="pointer-events-none absolute left-3 size-4 text-faint" />
@@ -205,23 +192,19 @@ export function GuideSite({ guide, initial }: { guide: Guide; initial: Loaded })
                   </kbd>
                 )}
               </div>
-              <ReaderActions data={single} example={!browsing && (item || recipe) ? part : null} />
+              <ReaderActions data={single} example={!browsing ? guide.title + "-" + (item?.key ?? (page.key || "index")) : null} />
             </>
           }
         >
           <main ref={main} onScrollEnd={() => savePlace()} tabIndex={-1} className="min-w-0 flex-1 overflow-auto px-3 pt-8 pb-20 outline-none sm:px-9 lg:px-12 lg:pt-12">
-            <SpecProvider initial={single} reader={reader} key={browsing ? "gallery" : place.visit}>
+            <SpecProvider initial={single} reader={"?doc=" + encodeURIComponent(single.currentId)} key={browsing ? "gallery" : place.visit}>
               <CopyMenu>
                 {browsing ? (
-                  <Gallery items={visible} query={query} top={top} />
-                ) : recipe ? (
-                  <RecipePage recipe={recipe} />
-                ) : item ? (
-                  <Detail item={item} example={place.example} />
-                ) : page ? (
-                  <Manual page={page} guide={guide} />
+                  <Gallery items={visible} query={query} top={top} title={gallery?.title} divider={gallery?.divider} />
+                ) : item && gallery ? (
+                  <Detail guide={guide} gallery={gallery} item={item} example={place.example} />
                 ) : (
-                  <Overview guide={guide} example={place.example} />
+                  <Manual page={page} guide={guide} example={place.example} />
                 )}
               </CopyMenu>
             </SpecProvider>

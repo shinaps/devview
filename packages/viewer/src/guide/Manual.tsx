@@ -1,174 +1,142 @@
-import { type Guide, type GuidePage } from "@shinaps/devview-schema"
-import { ArrowRight, ArrowUpRight, Braces, Terminal, MessagesSquare } from "lucide-react"
+import type { Guide, GuidePage, GuideLink, GuideSection } from "@shinaps/devview-schema"
+import { ArrowRight, ArrowUpRight } from "lucide-react"
 import { useState } from "react"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { DocExample } from "@/doc/Doc"
-import { partURL, repository, rememberExample, demos, examples } from "./links"
+import { partURL, rememberExample } from "./links"
 import { previewSource } from "./search"
 
-export const integrations = ["slack", "workers", "github"]
-const methods = ["skills", "cli", "library"]
-const icons: Record<string, typeof Terminal> = { skills: MessagesSquare, cli: Terminal, library: Braces }
-export function TopNav({ active, component }: { active: string; component: boolean }) {
+export function TopNav({ guide, active }: { guide: Guide; active?: string }) {
+  const current = guide.pages.find((p) => p.key === active)?.parent ?? active
   return (
-    <nav aria-label="カテゴリー" className="hidden gap-1 @min-[57rem]/bar:flex">
-      {[
-        ["", "概要"],
-        ["start", "使い方"],
-        ["components", "部品一覧"],
-        ["examples", "作例"],
-      ].map(([key, name]) => (
-        <a
-          key={key}
-          data-guide
-          href={partURL(key)}
-          aria-current={
-            (component ? "components" : methods.includes(active) || integrations.includes(active) || active.startsWith("recipe-") ? "start" : active) === key ? "true" : undefined
-          }
-          className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-ink aria-[current=true]:bg-soft aria-[current=true]:text-ink"
-        >
-          {name}
-        </a>
-      ))}
+    <nav aria-label="カテゴリー" className="hidden min-w-0 max-w-[48%] gap-1 overflow-x-auto @min-[57rem]/bar:flex">
+      {guide.pages
+        .filter((p) => p.nav)
+        .map((p) => (
+          <a
+            key={p.key}
+            data-guide
+            href={partURL(p.key)}
+            aria-current={current === p.key ? "true" : undefined}
+            className="shrink-0 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:text-ink aria-[current=true]:bg-soft aria-[current=true]:text-ink"
+          >
+            {p.nav}
+          </a>
+        ))}
     </nav>
   )
 }
 
-function Routes({ guide, keys }: { guide: Guide; keys: string[] }) {
+export function SiteLink({
+  guide,
+  link,
+  style = "inline",
+  primary = false,
+}: {
+  guide: Guide
+  link: GuideLink
+  style?: "cards" | "actions" | "links" | "inline"
+  primary?: boolean
+}) {
+  const { to } = link
+  const page = guide.pages.find((p) => p.key === to)
+  const item = guide.items.find((i) => i.key === to)
+  const internal = !!(page || item)
+  const [doc, ...anchor] = to.slice(4).split("#")
+  const href = internal ? partURL(to, link.example) : to.startsWith("doc:") ? "?doc=" + encodeURIComponent(doc) + (anchor.length ? "#" + anchor.join("#") : "") : to
+  const title = link.title ?? page?.title ?? item?.name
+  const detail = link.description ?? page?.description ?? item?.use
+  const Arrow = internal ? ArrowRight : ArrowUpRight
+  const props = { href, "data-guide": internal || undefined }
+  if (style === "actions")
+    return (
+      <a {...props} className={buttonVariants({ variant: primary ? "default" : "outline" })}>
+        {title}
+        {primary && <Arrow className="size-4" />}
+      </a>
+    )
+  if (style === "inline")
+    return (
+      <a {...props} className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-ink">
+        {title}
+        <Arrow className="size-3.5" />
+      </a>
+    )
   return (
-    <div className={keys.length === 3 ? "grid gap-3 @min-[44rem]:grid-cols-3" : "grid gap-3 @min-[36rem]:grid-cols-2"}>
-      {keys.map((key) => {
-        const page = guide.pages?.find((x) => x.key === key)
-        const Icon = icons[key]
-        return (
-          page && (
-            <a key={key} data-guide href={partURL(key)} className="group rounded-xl border border-line p-5 hover:border-faint hover:bg-panel">
-              <span className="flex items-center gap-2 font-semibold">
-                {Icon && <Icon className="size-4" />}
-                {page.title}
-                <ArrowRight className="ml-auto size-4 text-faint group-hover:text-ink" />
-              </span>
-              <span className="mt-2 block text-sm leading-relaxed text-muted-foreground">{page.description}</span>
-            </a>
-          )
-        )
-      })}
-    </div>
+    <a {...props} className={style === "cards" ? "block min-w-0 rounded-xl border border-line p-5 hover:border-faint hover:bg-panel" : "block py-4 hover:underline"}>
+      <span className="flex items-center justify-between gap-2 font-semibold">
+        {title}
+        <Arrow className="size-4 shrink-0 text-faint" />
+      </span>
+      {detail && <span className="mt-2 block text-sm leading-relaxed text-muted-foreground">{detail}</span>}
+    </a>
   )
 }
 
-export function Overview({ guide, example }: { guide: Guide; example?: string }) {
-  const [selected, select] = useState(() =>
-    Math.max(
-      0,
-      demos.findIndex(([key]) => key === example),
-    ),
-  )
-  const [part, , caption] = demos[selected]
-  const item = guide.items.find((x) => x.key === part)
-  const daily = part === "stats"
+function Tabs({ tabs, guide, part, example }: { tabs: Extract<GuideSection, { type: "tabs" }>["tabs"]; guide: Guide; part: string; example?: string }) {
+  const [key, setKey] = useState(example)
+  const tab = tabs.find((t) => t.key === key) ?? tabs[0]
+  const item = guide.items.find((i) => i.key === tab.preview)
   return (
-    <div className="@container mx-auto max-w-5xl space-y-10">
-      <div>
-        <h1 className="text-stat font-semibold tracking-tight">DevView</h1>
-        <p className="mt-3 text-base leading-relaxed text-muted-foreground">設計やレビューを、図表を操作できる HTML に。集計結果は画像にして共有できます。</p>
-        <div className="mt-6 flex gap-3">
-          <a data-guide href="?part=start" className={buttonVariants()}>
-            はじめに
-            <ArrowRight className="size-4" />
-          </a>
-          <a data-guide href="?part=components" className={buttonVariants({ variant: "outline" })}>
-            部品一覧
-          </a>
-        </div>
+    <>
+      <div className="mb-5 flex flex-wrap gap-1 border-b border-line pb-3">
+        {tabs.map((t) => (
+          <Button
+            key={t.key}
+            variant="ghost"
+            size="sm"
+            aria-pressed={t === tab}
+            onClick={() => {
+              setKey(t.key)
+              rememberExample(part, t.key)
+            }}
+          >
+            {t.title}
+          </Button>
+        ))}
       </div>
-      <section aria-label="表示例">
-        <div className="mb-5 flex flex-wrap gap-1 border-b border-line pb-3">
-          {demos.map(([key, label], i) => (
-            <Button
-              variant="ghost"
-              size="sm"
-              key={key}
-              aria-pressed={selected === i}
-              onClick={() => {
-                select(i)
-                rememberExample("", key)
-              }}
+      <div key={tab.key} className="space-y-4">
+        <DocExample source={[tab.source, item && previewSource(item)].filter(Boolean).join("\n\n")} />
+        {tab.link && <SiteLink guide={guide} link={tab.link} />}
+      </div>
+    </>
+  )
+}
+
+export function Manual({ page, guide, example }: { page: GuidePage; guide: Guide; example?: string }) {
+  return (
+    <div data-site-page className={"@container mx-auto [overflow-wrap:anywhere] " + (page.key ? "max-w-4xl space-y-7" : "max-w-5xl space-y-9")}>
+      <div>
+        <h1 className={"font-semibold tracking-tight " + (page.key ? "text-xl" : "text-stat")}>{page.heading ?? page.title}</h1>
+        {page.description && <p className="mt-3 text-base leading-relaxed text-muted-foreground">{page.description}</p>}
+      </div>
+      {page.source && <DocExample source={page.source} />}
+      {page.sections?.map((block, i) => (
+        <section key={i}>
+          {block.title && <h2 className="mb-4 text-lg font-semibold">{block.title}</h2>}
+          {block.type === "markdown" ? (
+            <DocExample source={block.source} />
+          ) : block.type === "tabs" ? (
+            <Tabs guide={guide} part={page.key} tabs={block.tabs} example={example} />
+          ) : (
+            <div
+              className={
+                block.type === "links"
+                  ? "divide-y divide-line border-y border-line"
+                  : block.type === "actions"
+                    ? "flex flex-wrap gap-3 [&_a]:h-auto [&_a]:min-h-8 [&_a]:whitespace-normal"
+                    : block.links.length >= 3
+                      ? "grid gap-3 @min-[44rem]:grid-cols-3"
+                      : "grid gap-3 @min-[36rem]:grid-cols-2"
+              }
             >
-              {label}
-            </Button>
-          ))}
-        </div>
-        {item && (
-          <div key={part}>
-            <p className="mb-4 leading-relaxed">{caption}</p>
-            <DocExample
-              source={daily ? "```stats\n1250 | 注文数\n99.8% | 成功率 | | good\n```\n\n```chart\n曜日 | 注文数(件)\n月 | 840\n火 | 950\n水 | 1250\n```" : previewSource(item)}
-            />
-            <a data-guide href={partURL(daily ? "slack" : part)} className="mt-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-ink">
-              {daily ? "Slack への投稿方法" : item.name + "の見本を見る"}
-              <ArrowRight className="size-3.5" />
-            </a>
-          </div>
-        )}
-      </section>
-      <Routes guide={guide} keys={methods} />
-      <section>
-        <h2 className="mb-4 text-lg font-semibold">外部連携</h2>
-        <Routes guide={guide} keys={integrations} />
-      </section>
-    </div>
-  )
-}
-
-export function Manual({ page, guide }: { page: GuidePage; guide: Guide }) {
-  const { key, title, description, source } = page
-  return (
-    <div className="@container mx-auto max-w-4xl space-y-7">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-3 text-muted-foreground">{description}</p>
-      </div>
-      {key === "start" && (
-        <>
-          <Routes guide={guide} keys={methods} />
-          <section>
-            <h2 className="mb-4 text-lg font-semibold">外部連携</h2>
-            <Routes guide={guide} keys={integrations} />
-          </section>
-        </>
-      )}
-      {key === "examples" && (
-        <div className="divide-y divide-line border-y border-line">
-          {examples.map(([id, name, detail]) => (
-            <a key={id} href={"?doc=" + id} className="flex items-center justify-between gap-3 py-5 hover:underline">
-              <span>
-                <strong>{name}</strong>
-                <span className="mt-1 block text-sm text-muted-foreground">{detail}</span>
-              </span>
-              <ArrowUpRight className="size-4 shrink-0" />
-            </a>
-          ))}
-        </div>
-      )}
-      {source && <DocExample source={source} />}
-      {key === "cli" && (
-        <section>
-          <h2 className="mb-3 text-lg font-semibold">分析レシピ</h2>
-          {guide.recipes.map((r) => (
-            <a key={r.key} data-guide href={partURL("recipe-" + r.key)} className="block border-t border-line py-3 hover:underline">
-              {r.title} →
-            </a>
-          ))}
+              {block.links.map((link, j) => (
+                <SiteLink key={j} guide={guide} link={link} primary={j === 0} style={block.type} />
+              ))}
+            </div>
+          )}
         </section>
-      )}
-      {key === "changelog" && (
-        <a href={repository + "/blob/main/CHANGELOG.md"} className="inline-block underline underline-offset-4">
-          すべての変更を見る ↗
-        </a>
-      )}
-      {key === "library" && <Routes guide={guide} keys={["slack", "workers"]} />}
-      {key === "skills" && <Routes guide={guide} keys={["examples", "github"]} />}
+      ))}
     </div>
   )
 }

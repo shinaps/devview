@@ -1,5 +1,5 @@
 import { type GuideItem } from "@shinaps/devview-schema"
-import { BookOpen, Terminal } from "lucide-react"
+import { BookOpen } from "lucide-react"
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { DocExample } from "@/doc/Doc"
 import { previewSource, type GuideResult } from "./search"
@@ -78,20 +78,13 @@ function Grid({ items, top }: { items: GuideResult[]; top: number }) {
       {items.map((item) =>
         "title" in item ? (
           <a
-            key={("kind" in item ? "page-" : "recipe-") + item.key}
+            key={item.key}
             data-guide
-            href={partURL("kind" in item ? item.key : "recipe-" + item.key)}
+            href={partURL(item.key, item.example)}
             className="flex flex-col justify-center gap-2 rounded-xl border border-line bg-panel p-4 hover:bg-hover"
           >
             <strong className="flex items-center gap-2 text-sm">
-              {"kind" in item ? (
-                <BookOpen className="size-4" />
-              ) : (
-                <>
-                  <Terminal className="size-4" />
-                  レシピ ·{" "}
-                </>
-              )}
+              <BookOpen className="size-4" />
               {item.title}
             </strong>
             <span className="text-sm text-muted-foreground">{item.description}</span>
@@ -112,25 +105,25 @@ function Grid({ items, top }: { items: GuideResult[]; top: number }) {
   )
 }
 
-export function Gallery({ items, query, top }: { items: GuideResult[]; query: string; top: number }) {
-  const filtered = query.trim().length > 0
-  const [main, basic] = useMemo(() => {
-    const at = filtered ? -1 : items.findIndex((x) => "group" in x && x.group === "基本機能")
-    return at < 0 ? [items, []] : [items.slice(0, at), items.slice(at)]
-  }, [items, filtered])
+export function Gallery({ items, query, top, title, divider }: { items: GuideResult[]; query: string; top: number; title?: string; divider?: string }) {
+  const [main, extra] = useMemo(() => {
+    const at = !query.trim() && divider ? items.findIndex((x) => x.group === divider) : -1
+    return at > 0 ? [items.slice(0, at), items.slice(at)] : [items, []]
+  }, [items, query, divider])
   return (
     <>
       <h1 className="mb-6 flex items-baseline gap-3 text-xl font-semibold tracking-tight">
-        {filtered ? "検索結果" : "部品一覧"}
+        {query.trim() ? "検索結果" : title}
         <span className="text-sm font-normal tabular-nums text-faint">{main.length}件</span>
       </h1>
       {!items.length ? <p>該当する項目はありません。</p> : <Grid items={main} top={top} />}
-      {basic.length > 0 && (
+      {extra.length > 0 && (
         <>
           <h2 className="mt-12 mb-6 flex items-baseline gap-3 text-xl font-semibold tracking-tight">
-            基本機能<span className="text-sm font-normal tabular-nums text-faint">{basic.length}件</span>
+            {divider}
+            <span className="text-sm font-normal tabular-nums text-faint">{extra.length}件</span>
           </h2>
-          <Grid items={basic} top={top} />
+          <Grid items={extra} top={top} />
         </>
       )}
     </>

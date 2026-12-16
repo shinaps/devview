@@ -19,10 +19,8 @@ export function withDocumentData(template: string, data: string): string {
   return template.replace(specTag, () => `<script type="application/json" id="spec">${data}</script>`)
 }
 
-export function guideHtml(template: string, data: string) {
-  const page = template.replace(
-    "<title>devview</title>",
-    '<title>DevView ドキュメント</title><meta name="description" content="図表を含む HTML 文書や画像を作る DevView の使い方。Skills、CLI、ライブラリ、外部連携、部品と作例。">',
-  )
+export function guideHtml(template: string, data: string, site: { title: string; description?: string } = JSON.parse(data).guide) {
+  const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+  const page = template.replace("<title>devview</title>", () => `<title>${escape(site.title)}</title><meta name="description" content="${escape(site.description ?? "")}">`)
   return withDocumentData(page, data)
 }

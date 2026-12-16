@@ -4,7 +4,6 @@ import { type ReactNode, useEffect, useLayoutEffect, useId, useRef, useState } f
 import { Button } from "./ui/button"
 import { cn } from "@/lib/utils"
 import { storage } from "@/lib/storage"
-import { repository } from "@/guide/links"
 
 export const pageLink =
   "flex items-center gap-2 rounded-md px-3 py-1.5 text-sm wrap-anywhere text-muted-foreground hover:bg-hover hover:text-ink aria-[current=page]:bg-soft aria-[current=page]:font-semibold aria-[current=page]:text-ink"
@@ -18,7 +17,7 @@ export function NavLabel({ text }: { text: string }) {
   )
 }
 
-export function GitHubLink() {
+export function GitHubLink({ repository }: { repository: string }) {
   return (
     <a href={repository} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-1.5 text-sm text-muted-foreground hover:text-ink">
       GitHub <ArrowUpRight className="hidden size-3.5 sm:block" />

@@ -1,3 +1,4 @@
+import type { Guide } from "./site.js"
 import type { DocBlock, Spec, Validation } from "./index.js"
 
 export type Report = { title: string; dark: boolean; blocks: Extract<DocBlock, { type: "chart" | "stats" | "trace" }>[] }
@@ -26,10 +27,6 @@ export type ViewerResources<Grammar> = {
   icons: Record<string, string>
   linkIcons: Record<string, string>
 }
-export type GuideItem = { key: string; name: string; group: string; how: string; use: string; body: string }
-export type GuideRecipe = { key: string; title: string; description: string; source: string }
-export type GuidePage = GuideRecipe & { kind: "page" }
-export type Guide = { pages?: GuidePage[]; items: GuideItem[]; recipes: GuideRecipe[] }
 export type Published<Grammar> = ViewerResources<Grammar> & { specs: ViewerDocument[]; guide?: Guide }
 export type Served<Grammar> = { validation: Omit<Validation, "spec"> } & ((ViewerDocument & ViewerResources<Grammar>) | { spec: null; images: Record<string, DocImage> })
 

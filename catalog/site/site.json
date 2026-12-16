@@ -1,0 +1,57 @@
+{
+  "title": "受注ガイド",
+  "pages": [
+    {
+      "key": "",
+      "title": "概要",
+      "nav": "概要",
+      "heading": "注文の処理状況",
+      "sections": [
+        { "type": "actions", "links": [{ "to": "weekly" }, { "to": "charts" }] },
+        {
+          "type": "tabs",
+          "tabs": [
+            { "key": "volume", "title": "件数", "preview": "orders" },
+            { "key": "speed", "title": "処理時間", "preview": "latency" }
+          ]
+        },
+        {
+          "type": "cards",
+          "title": "運用",
+          "links": [{ "to": "weekly" }, { "to": "retry" }]
+        }
+      ]
+    },
+    {
+      "key": "weekly",
+      "title": "週次報告",
+      "description": "注文が集中した時間帯",
+      "document": "weekly",
+      "nav": "週次報告"
+    },
+    {
+      "key": "retry",
+      "title": "再処理",
+      "description": "注文の重複を防ぐ",
+      "source": "再送する前に、注文番号で決済の状態を確認します。",
+      "sections": [
+        { "type": "links", "links": [{ "to": "", "title": "概要に戻る" }] }
+      ]
+    },
+    { "key": "charts", "title": "グラフ一覧", "nav": "グラフ一覧", "gallery": true }
+  ],
+  "items": [
+    {
+      "key": "orders",
+      "group": "集計",
+      "name": "注文件数",
+      "body": "```chart\n曜日 | 注文数(件)\n月 | 70\n火 | 82\n水 | 91\n```"
+    },
+    {
+      "key": "latency",
+      "group": "集計",
+      "name": "決済の処理時間",
+      "body": "```trace\n決済 | 0 | 160\n  与信 | 0 | 120 | color blue\n  記録 | 120 | 40 | color teal\n```"
+    }
+  ]
+}

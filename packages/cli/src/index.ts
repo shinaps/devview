@@ -124,15 +124,16 @@ switch (cmd) {
     break
   }
   case "publish": {
+    const site = flag("--site", "site.json")
     const pr = args.includes("--pr")
     if (pr) args.splice(args.indexOf("--pr"), 1)
     const out = flag("-o", ".devview/<id>.html")
-    if (!args[0]) {
+    if (!args[0] || (site && pr)) {
       console.error(usage)
       process.exit(1)
     }
     const { publish } = await import("./document-commands.js")
-    process.exit((await publish(args, out, { pr })) ? 0 : 1)
+    process.exit((await publish(args, out, { pr, site })) ? 0 : 1)
   }
   case "image": {
     const { isFormat, isOrient, formatOf } = await import("./image.js")

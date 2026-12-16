@@ -13,7 +13,8 @@ export function useDocumentCapture(model: Model) {
   const root = useRef<HTMLDivElement>(null)
   const capture = async (example?: string | null) => {
     const { pages } = model
-    if (example || pages.length <= 1) return { ...(await capturePage("webp", example ? "devview-" + example : undefined)), folder: "" }
+    if (example || pages.length <= 1)
+      return { ...(await capturePage("webp", example ?? undefined, example ? (document.querySelector<HTMLElement>("main [data-site-page]") ?? undefined) : undefined)), folder: "" }
     const width = imageWidth()
     const name = fileName(model.spec.feature.id).replace(/^\.+/, "") || "devview"
     const digits = Math.max(2, String(pages.length).length)

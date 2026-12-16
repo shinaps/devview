@@ -3,6 +3,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { homedir } from "node:os"
 import {
+  parseSite,
+  type Guide,
   allBlocks,
   fencePath,
   highlightedCodes,
@@ -14,7 +16,7 @@ import {
   type LiveRuntimes,
   type Published,
 } from "@shinaps/devview-schema"
-import { inlineData, withDocumentData } from "./html.js"
+import { guideHtml, inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
 import type { LanguageRegistration } from "shiki/core"
@@ -121,16 +123,24 @@ function leaks(html: string, template: string): string[] {
  * 読んだ文書から、1枚で開ける HTML(全ページ・データ・アイコン・画像・ビューア入り)を作る。publish と、serve の「HTML で保存」が同じものを返す。
  * 作れなければ理由(1行ずつ)を返す。names は文書を示す名前(案内に使う)
  */
-export async function buildHtml(vs: Loaded[], names: string[], includeLinkIcons: boolean): Promise<{ html: string } | { problems: string[] }> {
+export async function buildHtml(vs: Loaded[], names: string[], includeLinkIcons: boolean, site?: string): Promise<{ html: string } | { problems: string[] }> {
   const problems = unpublishable(vs, names)
   if (problems.length) return { problems }
   const tpl = join(VIEWER_DIST, "index.html")
   if (!existsSync(tpl)) return { problems: [NOT_BUILT] }
   const roots = new Map<string, string>()
   const specs = vs.map((v) => entry(v, roots))
-  const data = inlineData({ specs, ...(await resources(specs, includeLinkIcons)) } satisfies Published<LanguageRegistration>)
+  let guide: Guide | undefined
+  if (site) {
+    try {
+      guide = parseSite(JSON.parse(readFileSync(site, "utf8")), new Map(specs.map((x) => [x.spec.feature.id, x.spec.doc ?? ""])))
+    } catch (error) {
+      return { problems: [site + " " + (error as Error).message] }
+    }
+  }
+  const data = inlineData({ specs, guide, ...(await resources(specs, includeLinkIcons)) } satisfies Published<LanguageRegistration>)
   const template = readFileSync(tpl, "utf8")
-  const html = withDocumentData(template, data)
+  const html = guide ? guideHtml(template, data, guide) : withDocumentData(template, data)
   const leaked = leaks(html, template)
   return leaked.length ? { problems: leaked } : { html }
 }

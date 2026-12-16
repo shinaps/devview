@@ -163,7 +163,11 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
 const htmlName = (id: string) => `${id.replace(/[\\/:*?"<>|]|\.\./g, "_")}.html`
 
 /** 複数の文書を渡すと1つの HTML にまとめ、ビューアの上のバーで切り替えられるようにする。files は渡されたパスのまま(案内に使う) */
-async function publish(files: string[], out?: string, { quiet = false, write = true, pr = false } = {}): Promise<Loaded["spec"]> {
+async function publish(
+  files: string[],
+  out?: string,
+  { quiet = false, write = true, pr = false, site }: { quiet?: boolean; write?: boolean; pr?: boolean; site?: string } = {},
+): Promise<Loaded["spec"]> {
   // ない・フォルダのパスは check と同じく見つからないと出す(フォルダの文書を黙って読まない)
   const missing = files.filter((f) => !existsSync(f) || !statSync(f).isFile())
   for (const f of missing) notFound(f, existsSync(f) ? "(publish にはフォルダではなく、文書(.md)かデータ(.json)のファイルを渡してください)" : "")
@@ -183,7 +187,7 @@ async function publish(files: string[], out?: string, { quiet = false, write = t
     return problems.length ? undefined : vs[0].spec
   }
   const { buildHtml } = await import("./delivery.js")
-  const built = await buildHtml(vs, files, includeLinkIcons)
+  const built = await buildHtml(vs, files, includeLinkIcons, site)
   if ("problems" in built) {
     for (const p of built.problems) console.error(`${c.red}${p}${c.reset}`)
     return

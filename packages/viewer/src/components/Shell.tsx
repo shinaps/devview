@@ -104,8 +104,8 @@ export function TopBar({ onSearch }: { onSearch: () => void }) {
   return (
     <>
       {guide && (
-        <a href="?part=components" className="text-sm font-medium underline underline-offset-4">
-          部品一覧
+        <a href="?" className="text-sm font-medium underline underline-offset-4">
+          {guide.title}
         </a>
       )}
       {canSwitch && (
@@ -428,7 +428,7 @@ export function ThemeButton({ side }: { side: "top" | "bottom" }) {
 export function ReaderActions({ data, example }: { data: Loaded; example?: string | null }) {
   return (
     <div className="flex shrink-0 items-center gap-1 @max-[20rem]/bar:ml-auto">
-      <GitHubLink />
+      {data.guide ? data.guide.repository && <GitHubLink repository={data.guide.repository} /> : <GitHubLink repository="https://github.com/shinaps/devview" />}
       <SaveMenu data={data} example={example} />
       <BrightnessControl />
       <ThemeButton side="bottom" />
