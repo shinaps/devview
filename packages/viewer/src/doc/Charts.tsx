@@ -707,7 +707,17 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 {/* 積み上げの面は、出来事の縦線より先に描く(面で縦線を隠さない)。面どうしの境は背景の色の細い線で区切る(隣の系列の色が混ざって見えないように) */}
                 {stacked &&
                   members.map((s) => (
-                    <path key={s} data-chart-area={s} d={area(s)} fill={looks[s].color} fillOpacity={0.85} className="stroke-panel" strokeWidth={1} strokeLinejoin="round" />
+                    <path
+                      key={s}
+                      data-series-index={s}
+                      data-chart-area={s}
+                      d={area(s)}
+                      fill={looks[s].color}
+                      fillOpacity={0.85}
+                      className="stroke-panel"
+                      strokeWidth={1}
+                      strokeLinejoin="round"
+                    />
                   ))}
                 {ticksBelow &&
                   chart.rows.map((r, i) => {
@@ -745,7 +755,19 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 {!stacked &&
                   members.map((s) => {
                     const d = band(s)
-                    return d ? <path key={s} data-chart-band d={d} fill={looks[s].color} fillOpacity={0.1} stroke={looks[s].color} strokeOpacity={0.5} strokeWidth={0.75} /> : null
+                    return d ? (
+                      <path
+                        key={s}
+                        data-series-index={s}
+                        data-chart-band
+                        d={d}
+                        fill={looks[s].color}
+                        fillOpacity={0.1}
+                        stroke={looks[s].color}
+                        strokeOpacity={0.5}
+                        strokeWidth={0.75}
+                      />
+                    ) : null
                   })}
                 {limits.filter((l) => l.under).map(limitLabel)}
                 {/* 積み上げでは、一番上の縁(合計)だけを濃い線で引く(内訳の境は面の色で読める) */}
@@ -755,6 +777,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
                   members.map((s) => (
                     <path
                       key={s}
+                      data-series-index={s}
                       data-chart-line={series[s]}
                       data-chart-forecast={looks[s].forecast || undefined}
                       d={line(s)}
@@ -786,7 +809,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 {seriesEnds.map(({ s, b }) => {
                   const area = stacked && s !== TOTAL_END
                   return (
-                    <g key={s} data-chart-end={endName(s)}>
+                    <g key={s} data-series-index={s} data-chart-end={endName(s)}>
                       <line
                         x1={b.x + LIMIT_PAD}
                         x2={b.x + LIMIT_PAD + SWATCH}
@@ -816,6 +839,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
                       return (
                         <circle
                           key={`${s}:${i}`}
+                          data-series-index={s}
                           data-chart-mark={f ? (f.over ? "over" : "near") : ""}
                           cx={x(i)}
                           cy={y(v)}
@@ -831,6 +855,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
                 {valueLabels.map((l) => (
                   <text
                     key={`${l.s}:${l.i}`}
+                    data-series-index={l.s}
                     data-chart-value={l.over ? "over" : "near"}
                     x={l.b.x + l.b.w / 2}
                     y={l.b.y + l.b.h / 2}

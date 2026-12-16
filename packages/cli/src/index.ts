@@ -41,6 +41,23 @@ switch (cmd) {
   case "-v":
     console.log(VERSION)
     process.exit(0)
+  case "pr": {
+    const name = flag("--name", "資料名")
+    const base = flag("--base", "SHA")
+    const head = flag("--head", "SHA")
+    if (!base || !head || args.length !== 2) {
+      console.error(usage)
+      process.exit(1)
+    }
+    try {
+      const { attachReport } = await import("./pr.js")
+      attachReport(args[0], args[1], base, head, name)
+    } catch (e) {
+      console.error((e as Error).message)
+      process.exit(1)
+    }
+    break
+  }
   case "recipe": {
     if (!args.length || (args.length === 1 && args[0] === "--list")) {
       console.log(usage)
@@ -107,13 +124,15 @@ switch (cmd) {
     break
   }
   case "publish": {
+    const pr = args.includes("--pr")
+    if (pr) args.splice(args.indexOf("--pr"), 1)
     const out = flag("-o", ".devview/<id>.html")
     if (!args[0]) {
       console.error(usage)
       process.exit(1)
     }
     const { publish } = await import("./document-commands.js")
-    process.exit((await publish(args, out)) ? 0 : 1)
+    process.exit((await publish(args, out, { pr })) ? 0 : 1)
   }
   case "image": {
     const { isFormat, isOrient, formatOf } = await import("./image.js")

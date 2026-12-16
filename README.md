@@ -67,9 +67,14 @@ Git リポジトリで実行すると、現在のコミットをもとに一時�
 ```text
 /devview このブランチの変更を実装レビューにまとめて
 /devview-review .devview/review.md をレビューして
+/devview <PRのURL> の変更を調べて資料を添付して
 ```
 
 [devview](.claude/skills/devview/SKILL.md) は文書を作って表示します。[devview-review](.claude/skills/devview-review/SKILL.md) は既存の文書を読み、内容と見せ方の改善点を返します。
+
+PR の資料も `devview` で作れます。添付を依頼したときだけ [GitHub への出力手順](.claude/skills/devview/github.md) に従って投稿します。同じ投稿者が同じ資料名で添付すると、同じ URL に新しい版が追加されます。
+
+GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifacts タブで目のアイコンを押すと表示できます。投稿には認証済みの GitHub CLI と `gh extension install github/gh-pr-artifact` が必要です。
 
 ## CLI で文書を作る
 

@@ -3393,6 +3393,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         id: `e${i}-${dir}`,
         source: k.from,
         target: k.to,
+        domAttributes: { "data-from": k.from, "data-to": k.to } as Edge["domAttributes"],
         type: "elk",
         markerEnd: marker,
         markerStart: k.both ? marker : undefined,
