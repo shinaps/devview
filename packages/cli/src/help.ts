@@ -14,6 +14,7 @@ const commands: [name: string, purpose: string, usage: string][] = [
 ${cli} pr <PR-URL> report.html --base <SHA> --head <SHA> [--name <資料名>]
 
 plan は変更ファイルとタイトルから資料の候補を JSON で返します。投稿しません。
+plan は資料のまとめ方と変更範囲を返します。資料名の使えない記号は自動で整形します。
 添付には分析時の完全な SHA を指定します。gh と github/gh-pr-artifact が必要です。
 既定は文書タイトルです。同じ投稿者・同じ資料名なら更新、別名なら新規作成します。HTML の全内容が PR の閲覧者に共有されます。`,
   ],

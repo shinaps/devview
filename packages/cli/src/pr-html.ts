@@ -1,3 +1,4 @@
+import { prStyles } from "./pr-styles.js"
 import { compareImages, notes, escapeText, figure } from "./pr-figures.js"
 import { launchBrowser } from "./image-browser.js"
 
@@ -28,24 +29,7 @@ export async function prHtml(html: string, title: string) {
       marker,
       `<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeText(title)}</title>
 <style>
-:root{color-scheme:light dark;font:16px/1.7 system-ui,sans-serif;overflow-wrap:anywhere}
-body{margin: auto;max-width:54rem;padding:1.5rem}
-h1{font-size:1.45rem}h2,h3{font-size:1.15rem;margin-top:2rem}
-summary{cursor:pointer;font-weight:600}details{padding:.8rem 0;border-bottom:1px solid #8886}
-table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.5rem;border:1px solid #8886}
-img{max-width:100%;height:auto;display:block;margin:1rem auto;border-radius:6px}pre{white-space:pre-wrap;background:#8881;padding:1rem;border-radius:6px}
-a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:600}
-.compare>div{display:grid;margin:.5rem auto;position:relative}.compare img{grid-area:1/1;width:100%;margin:0}
-.compare img+img{clip-path:inset(0 0 0 var(--split,50%))}
-.compare>div:after{content:"";position:absolute;inset:0 auto 0 var(--split,50%);border-left:2px solid #2985fa}
-.compare input[type=range]{width:100%;margin:0}.compare:has(:checked) img+img{grid-column:2;clip-path:none}
-.compare:has(:checked)>div{grid-template-columns:1fr 1fr;gap:.5rem}.compare:has(:checked)>div:after,.compare:has(:checked)>input{display:none}
-.pins>div{position:relative;width:fit-content;max-width:100%;margin:auto}.pins button{cursor:pointer;position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#1658bd;color:white;border:2px solid white}.choices{display:flex;flex-wrap:wrap;gap:.5rem;margin:1.25rem 0;align-items:center}
-.choices>label{cursor:pointer;padding:.3rem .75rem;border:1px solid #8886;border-radius:.5rem}
-.choices>label:has(:checked){background:#287ae222;border-color:#287ae2}
-.choices>label>input{position:absolute;opacity:0;width:1px;height:1px}
-.choices>label:focus-within{outline:2px solid #287ae2}
-.choices>section{order:1;width:100%;min-width:0}.choices>label:not(:has(:checked))+section{display:none}
+${prStyles}
 </style><body><h1>${escapeText(title)}</h1>`,
     ]
     for (const item of await page.locator("main header:has(> h1) > h1 ~ *").all()) {
@@ -58,14 +42,14 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
     for (const part of await parts.all()) {
       if (await part.getAttribute("data-select-count")) {
         const kind = await part.getAttribute("data-block")
-        output.push('<div class="choices">')
+        output.push("<div class=\"choices\" onchange=\"const range=this.querySelector('nav input');if(range)range.value=this.querySelector('input[type=radio]:checked').value\">")
         const count = Number(await part.getAttribute("data-select-count"))
         for (let i = 0; i < count; i++) {
           if (!(await page.evaluate(`window.__devviewCapture.choose(${select},${i})`))) throw new Error("選択肢を表示できません")
           await ready()
           if (await part.locator("[data-select-count]").count()) throw new Error("PR用には選択肢を入れ子にしないでください。")
           const label = await part.getAttribute("data-select-item")
-          output.push(`<label><input type="radio" name="group-${select}" ${i === 0 ? "checked" : ""}>${escapeText(label ?? String(i + 1))}</label><section>`)
+          output.push(`<label><input type="radio" value="${i}" name="group-${select}" ${i === 0 ? "checked" : ""}>${escapeText(label ?? String(i + 1))}</label><section>`)
           const children =
             kind === "directory"
               ? part.locator(":scope > div > div > section > :not(h3)")
@@ -75,6 +59,12 @@ a{color:light-dark(#115dc0,#80bbff)}figure{margin:1rem 0}figcaption{font-weight:
           if (!(await children.count())) throw new Error("項目を出力できません: " + label)
           for (const child of await children.all()) output.push(await snapshot(child))
           output.push("</section>")
+        }
+        if (count > 1) {
+          const step = (by: number) => `const r=this.parentElement.querySelector('input');r.value=Number(r.value)+(${by});r.oninput()`
+          output.push(
+            `<nav aria-label="項目の切り替え"><button aria-label="前へ" onclick="${step(-1)}">←</button><input type="range" min="0" max="${count - 1}" value="0" aria-label="表示位置" oninput="this.closest('.choices').querySelectorAll('input[type=radio]')[this.value].click()"><button aria-label="次へ" onclick="${step(1)}">→</button></nav>`,
+          )
         }
         output.push("</div>")
         select++
@@ -93,8 +83,17 @@ async function snapshot(part: import("playwright-core").Locator): Promise<string
     return items.join("\n")
   }
   if (!(await part.isVisible())) return ""
-  if (await part.evaluate((el) => el.matches("[data-capture-live]") || !!el.querySelector("[data-capture-live]")))
+  if (await part.evaluate((el) => el.matches("[data-capture-live]:not([data-trace])") || !!el.querySelector("[data-capture-live]:not([data-trace])")))
     throw new Error("PRでは操作デモを自動実行しません。確認済みの各状態の画像を select で並べてください。")
+  if ((await part.getAttribute("data-block")) === "trace") {
+    const breakdown = part.locator("[data-trace] [role=group] button").filter({ hasText: "内訳" })
+    if ((await breakdown.count()) === 1) {
+      const timeline = await figure(part)
+      await breakdown.evaluate((el) => (el as HTMLButtonElement).click())
+      await part.locator("[data-trace][data-capture-live]").waitFor({ timeout: 3000 })
+      return `<div class="trace"><label><input type="checkbox"> 内訳を長い順で見る</label>${timeline}${await figure(part)}</div>`
+    }
+  }
   if ((await part.getAttribute("data-block")) === "compare") {
     const comparison = await compareImages(part)
     if (comparison) return comparison

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { marker } from "./pr-html.js"
@@ -5,6 +6,18 @@ import { marker } from "./pr-html.js"
 export function checkPrUrl(url: string) {
   // リポジトリ外からも実行できるようにし、gh のブランチ名による暗黙の PR 選択を避ける。
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url)) throw new Error("GitHub の PR URL を指定してください。")
+}
+
+// GitHub の同名更新で異なる題を上書きしないよう、記号を置換したときだけ元の題を識別する。
+export function artifactName(input: string) {
+  const raw = input.trim().normalize("NFC")
+  const clean = raw
+    .replace(/[^\p{L}\p{N}\p{M} ._-]+/gu, " ")
+    .replace(/(^|[ ._-])\p{M}+/gu, "$1")
+    .replace(/^[ ._-]+|[ ._-]+$/g, "")
+  if (!raw) throw new Error("--name で資料名を指定してください。")
+  if (clean === raw) return raw
+  return (clean.replace(/ +/g, " ") || "PR") + " " + createHash("sha256").update(raw).digest("hex").slice(0, 8)
 }
 
 export function attachReport(url: string, path: string, base: string, head: string, name?: string) {
@@ -18,8 +31,7 @@ export function attachReport(url: string, path: string, base: string, head: stri
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&")
-  const artifact = (name ?? title)?.trim()
-  if (!artifact) throw new Error("--name で資料名を指定してください。")
+  const artifact = artifactName(name ?? title ?? "")
   const revision = () => JSON.parse(execFileSync("gh", ["pr", "view", url, "--json", "baseRefOid,headRefOid"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }))
   const matches = () => {
     const pr = revision()
