@@ -24,3 +24,8 @@ export function guideHtml(template: string, data: string, site: { title: string;
   const page = template.replace("<title>devview</title>", () => `<title>${escape(site.title)}</title><meta name="description" content="${escape(site.description ?? "")}">`)
   return withDocumentData(page, data)
 }
+
+// 公式ガイドと配布 CLI の catalog だけに同じ共有画像を付ける。利用者の文書には付けない。
+export function withCatalogImage(html: string) {
+  return html.replace("</title>", '</title><meta property="og:image" content="https://raw.githubusercontent.com/shinaps/devview/main/docs/guide.png">')
+}

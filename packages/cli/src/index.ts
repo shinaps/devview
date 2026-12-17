@@ -3,7 +3,7 @@ import { skillCommand } from "./skills.js"
 import { commandHelp, help } from "./help.js"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { guideHtml } from "./html.js"
+import { guideHtml, withCatalogImage } from "./html.js"
 import type { ImageFormat } from "./image.js"
 import { VIEWER_DIST, NOT_BUILT } from "./viewer.js"
 
@@ -89,7 +89,7 @@ switch (cmd) {
     const src = resolve(import.meta.dirname, "../dist/catalog.json")
     const dest = resolve(out ?? "devview-catalog.html")
     try {
-      const html = guideHtml(readFileSync(join(VIEWER_DIST, "index.html"), "utf8"), readFileSync(src, "utf8"))
+      const html = withCatalogImage(guideHtml(readFileSync(join(VIEWER_DIST, "index.html"), "utf8"), readFileSync(src, "utf8")))
       mkdirSync(dirname(dest), { recursive: true })
       // 引数なしで試すだけで、利用者が保存した同名の文書を置き換えない。
       writeFileSync(dest, html, { flag: "wx" })

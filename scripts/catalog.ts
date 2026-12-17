@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { documentData, inlineData, withDocumentData } from "../packages/cli/src/html.ts"
+import { documentData, inlineData, withDocumentData, withCatalogImage } from "../packages/cli/src/html.ts"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
 import { officialSite } from "./guide-pages.ts"
 
@@ -326,10 +326,7 @@ try {
     const image = readFileSync(join(root, "docs/guide.png")).toString("base64")
     bundle.previews = { "https://shinaps.github.io/devview/": { image: "data:image/png;base64," + image } }
     const data = inlineData(bundle)
-    const html = withDocumentData(template, data).replace(
-      "</title>",
-      '</title><meta property="og:image" content="https://raw.githubusercontent.com/shinaps/devview/main/docs/guide.png">',
-    )
+    const html = withCatalogImage(withDocumentData(template, data))
     if (bundled) {
       const dist = join(root, "packages/cli/dist")
       replaceOutput(join(dist, "catalog.json"), data)
