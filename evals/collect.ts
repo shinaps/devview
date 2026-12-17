@@ -38,12 +38,14 @@ const REMOVED = [
   "パケット図",
   "レーダー",
   "シーケンス図",
+  "レビューへの対応",
 ]
 
 const FIGURE: Record<Figure["kind"], string> = { sankey: "サンキー", pie: "円グラフ", calc: "試算", math: "数式" }
-const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", gitgraph: "ブランチ図", replies: "レビューへの対応" }
+const LANE = { gantt: "ガントチャート", journey: "ユーザージャーニー", gitgraph: "ブランチ図" }
 // devview から消えた部品の囲みは、ふつうのコードとして読まれる。言語の名前で消す部品に数える
 const GONE = {
+  replies: "レビューへの対応",
   quadrant: "象限図",
   block: "ブロック図",
   mindmap: "マインドマップ",

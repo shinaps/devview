@@ -53,6 +53,17 @@ export function checkPart(name: string, blocks: DocBlock[], questions: Question[
     case "parts-05":
       if (!blocks.some((b) => b.type === "preview" && b.url === "https://shinaps.github.io/devview/")) return "公式サイトのURL違い"
       break
+    case "parts-07": {
+      if (collection?.presentation !== "deck") return "発表資料なし"
+      const visible = collection.items
+        .map(({ name, subtitle, takeaway, parts }) =>
+          [name, subtitle, takeaway, ...parts.map((p) => (p.type === "md" ? p.text : JSON.stringify(p, (key, value) => (key === "line" ? undefined : value))))].join(" "),
+        )
+        .join("\n")
+      const missing = ["420", "80", "58", "100"].filter((n) => !new RegExp(`(?<![0-9])${n}(?![0-9])`).test(visible.normalize("NFKC")))
+      if (missing.length) return "発表にない測定値・条件: " + missing.join("、")
+      break
+    }
     case "parts-06": {
       const body = doc
         .trimStart()
