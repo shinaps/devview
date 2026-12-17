@@ -570,14 +570,16 @@ export const Endpoint = z.object({
   ),
   replacedBy: Id.optional(),
   request: z.array(Field).default([]),
+  requestExample: doc(z.json().optional(), "リクエスト本文の JSON 例。実データや認証情報は入れない"),
   // event には返すものがないので省ける。それ以外で省いたものは check が知らせる
-  response: doc(z.object({ status: Text, fields: z.array(Field).default([]) }).optional(), "返すもの。`event` 以外は書く"),
+  response: doc(z.object({ status: Text, example: z.json().optional(), fields: z.array(Field).default([]) }).optional(), "返すもの。`event` 以外は書く"),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
     z
       .array(
         z.object({
           status: doc(Text.optional(), "HTTP の状態(例: `404`)"),
+          example: z.json().optional(),
           code: doc(Text.optional(), "エラーの名前(例: `UNAUTHORIZED`)"),
           desc: Text.default(""),
           change: Change.optional(),
@@ -1231,7 +1233,6 @@ export function specCodes(spec: Spec, blocks = specBlocks(spec)) {
  * - ```select 題``` + 「--- 項目の名前」の行で項目に分ける : 選んで見る。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く。
  *   項目の中身は文書と同じ読み方(devview の囲み・グラフなども置ける)。最初の項目が既定
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
- * - ```replies``` + 「状態 | 指摘した人 | 場所」の行・> の行の指摘・対応の文と差分を、--- の行で指摘ごとに区切る : レビューの指摘への対応
  * - ```image``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行(| の前に 新規・変更・問題 を書くとその色) : 注釈の吹き出しを付けた画像(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
  */
@@ -1244,15 +1245,25 @@ export type DocBlock = (
   | { type: "arch"; ids: string[]; inline?: string; line: number }
   | { type: "er"; ids: string[]; line: number }
   | { type: "diff"; code: CodeRef; line: number }
-  | { type: "code"; lang: string; text: string; line: number }
+  | { type: "code"; highlight?: [number, number]; lang: string; text: string; line: number }
   | { type: "states"; edges: StateEdge[]; bad: number[]; column?: string; line: number }
   | { type: "tree"; items: TreeItem[]; line: number }
   | { type: "stats"; items: StatItem[]; line: number }
   | { type: "chart"; chart: Chart; bad: number[]; badSide: number[]; wide: number[]; unknown: string[]; line: number }
   | { type: "trace"; spans: Span[]; bad: number[]; line: number }
   | { type: "compare"; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
-  | { type: "replies"; items: ReplyItem[]; closedBy?: string; line: number }
-  | { type: "select"; presentation?: "deck" | "directory"; columns?: string[]; title: string; items: SelectItem[]; lead: string; closedBy?: string; line: number }
+  | {
+      type: "select"
+      presentation?: "deck" | "directory"
+      overview?: boolean
+      handout?: boolean
+      columns?: string[]
+      title: string
+      items: SelectItem[]
+      lead: string
+      closedBy?: string
+      line: number
+    }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
   | { type: "preview"; url: string; title: string; description: string; line: number }
   | ReturnType<typeof parseCalendar>
@@ -1265,7 +1276,21 @@ export type DocBlock = (
 }
 export type StateEdge = { from: string; to: string; label: string }
 /** 選んで見るの項目1つ。name は選ぶボタンとメニューに出す名前、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
-export type SelectItem = { name: string; notes?: string; layout?: "media" | "cover"; values?: string[]; split?: number; parts: DocBlock[]; line: number }
+const slideLayouts = ["cover", "media", "compare", "stack", "focus", "feature", "quote"] as const
+export type SelectItem = {
+  name: string
+  chapter?: string
+  subtitle?: string
+  detail?: string
+  takeaway?: string
+  contents?: boolean
+  notes?: string
+  layout?: (typeof slideLayouts)[number]
+  values?: string[]
+  split?: number
+  parts: DocBlock[]
+  line: number
+}
 /**
  * 画像の注釈。x・y は指す所(画像の左上からの位置を、画像の幅・高さに対する % で)。w・h を書けば指す範囲(枠で囲む)。
  * 位置を画素でなく % にするのは、書き手は画像を見て目で位置を読み、Retina の2倍の画像では画素と描く大きさが食い違うため
@@ -1276,17 +1301,6 @@ export type ImageNote = { x: number; y: number; w?: number; h?: number; tone?: s
  * 意味のない色分けは読み手に意味を探させるので、言葉は意味のあるものだけにする
  */
 export const IMAGE_NOTE_TONES = ["新規", "変更", "問題"] as const
-/**
- * レビューの指摘への対応の状態。直した(差分で見せる)・直さない(理由を書く)・別で対応(イシューなど行き先を書く)・答えた(質問への回答)。
- * 「直さない」と「別で対応」を分けるのは、別で対応はまだ残る仕事で、読み手が行き先を追うかどうかが違うため
- */
-export const REPLY_STATUS = ["直した", "直さない", "別で対応", "答えた"] as const
-export type ReplyStatus = (typeof REPLY_STATUS)[number]
-/**
- * 指摘1つ。quote は指摘の文(> の行)、parts は対応(文と差分・コード)。どちらも文書と同じ読み方のブロック。
- * avatar は指摘した人のアイコンの画像(文書からの相対パス)。人の札に ![名前](パス) と書いたとき
- */
-export type ReplyItem = { status: string; who: string; avatar?: string; at: string; quote: DocBlock[]; parts: DocBlock[]; line: number }
 /**
  * 時系列の行。phase は検知・判断・対処・復旧のような段階の札(書き手が段階の始まりの行にだけ書く)。
  * row は囲みの中の行(0 から。check が知らせる行の番号に使う)
@@ -1555,7 +1569,7 @@ export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; va
   if (!nums.length) return []
   const out: { line: number; values: string[]; at: string }[] = []
   const re = new RegExp(`(約\\s*)?(?<![\\d.,/:#vV-])(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${PROSE_UNIT_RE})(?![A-Za-z])`, "g")
-  for (const b of authoredBlocks(blocks))
+  for (const b of allBlocks(blocks))
     if (b.type === "md")
       b.text.split("\n").forEach((l, k) => {
         if (TABLE_ROW.test(l) || /^\s*#/.test(l)) return
@@ -1668,7 +1682,6 @@ const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
   figure: "図",
   compare: "前後の比較",
   select: "選んで見る",
-  replies: "レビューへの対応",
   "image-notes": "画像",
 }
 type RepeatUnit = { kind: "prose" | "list" | "part" | "stop"; text: string; line: number; name?: string; entries?: string[] }
@@ -1750,12 +1763,11 @@ export function partRepeats(
   limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES },
 ): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
   const out: { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] = []
-  // 前後の比較の左右・選んで見るの項目・レビューへの対応の文は、それぞれの中で隣り合いを見る
+  // 前後の比較の左右・選んで見るの項目の文は、それぞれの中で隣り合いを見る
   const seqs: DocBlock[][] = [blocks]
-  for (const b of authoredBlocks(blocks)) {
+  for (const b of allBlocks(blocks)) {
     if (b.type === "compare") seqs.push(...b.parts)
     if (b.type === "select") seqs.push(...b.items.map((x) => x.parts))
-    if (b.type === "replies") seqs.push(...b.items.map((x) => x.parts))
   }
   for (const seq of seqs) {
     const units = repeatUnits(spec, seq)
@@ -2089,26 +2101,24 @@ export const isFenceClose = (line: string, fence: string) => {
 }
 /**
  * 中に置くつもりの囲みが、外の囲みと同じ数以上の ` で開かれている行の言語(なければ undefined)。
- * その囲みの閉じの行で外の囲みが閉じてしまうので、外側の ` を増やすよう案内する(前後の比較・レビューへの対応のように、中に囲みを置く部品で)
+ * その囲みの閉じの行で外の囲みが閉じてしまうので、外側の ` を増やすよう案内する(前後の比較のように、中に囲みを置く部品で)
  */
 const innerFenceClash = (body: string[], fence: string) => body.map((l) => FENCE.exec(l)).find((f) => f && f[2] && f[1].length >= fence.length)?.[2]
 
 /**
  * ```compare の中身を左右に分ける行(---)の位置。中に置いた囲みの中の --- は区切りにしない(YAML の区切りなどがある)
  */
-function fenceSplits(body: string[]): number[] {
-  const out: number[] = []
+function compareSplit(body: string[]): number {
   let inner = ""
   for (let k = 0; k < body.length; k++) {
     const f = FENCE.exec(body[k])
     if (inner) {
       if (isFenceClose(body[k], inner)) inner = ""
     } else if (f) inner = f[1]
-    else if (/^-{3,}\s*$/.test(body[k])) out.push(k)
+    else if (/^-{3,}\s*$/.test(body[k])) return k
   }
-  return out
+  return -1
 }
-const compareSplit = (body: string[]) => fenceSplits(body)[0] ?? -1
 
 /** 選んで見るの項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
 const SELECT_ITEM = /^-{3,}\s+(\S.*?)\s*$/
@@ -2122,7 +2132,7 @@ function parseSelect(
   base: number,
   lang: string,
   heading: string,
-): Pick<Extract<DocBlock, { type: "select" }>, "title" | "items" | "lead" | "presentation" | "columns"> {
+): Pick<Extract<DocBlock, { type: "select" }>, "title" | "items" | "lead" | "presentation" | "overview" | "handout" | "columns"> {
   const [title, ...columns] = lang === "directory" ? heading.split("|").map((x) => x.trim()) : [heading.trim()]
   const cuts: { at: number; name: string }[] = []
   let inner = ""
@@ -2141,12 +2151,17 @@ function parseSelect(
     const line = base + c.at + 1
     const [name, ...values] = lang === "directory" ? c.name.split("|").map((x) => x.trim()) : [c.name]
     let offset = 0
-    const meta: Pick<SelectItem, "notes" | "layout"> = {}
+    const meta: Pick<SelectItem, "notes" | "layout" | "chapter" | "subtitle" | "detail" | "takeaway"> = {}
     if (lang === "deck") {
       for (let i = 0; i < lines.length; i++) {
         const row = lines[i].trim()
         if (!row) continue
-        if (row === "layout media" || row === "layout cover") meta.layout = row === "layout media" ? "media" : "cover"
+        const layout = slideLayouts.find((name) => row === "layout " + name)
+        if (layout) meta.layout = layout
+        else if (row.startsWith("chapter ")) meta.chapter = row.slice(8).trim()
+        else if (row.startsWith("subtitle ")) meta.subtitle = row.slice(9).trim()
+        else if (row.startsWith("takeaway ")) meta.takeaway = row.slice(9).trim()
+        else if (row.startsWith("detail ")) meta.detail = [meta.detail, row.slice(7).trim()].filter(Boolean).join("\n")
         else if (row.startsWith("notes ")) meta.notes = [meta.notes, row.slice(6)].filter(Boolean).join("\n")
         else break
         offset = i + 1
@@ -2159,50 +2174,29 @@ function parseSelect(
     return { name, line, ...meta, parts, ...(lang === "directory" ? { values } : {}) }
   })
   const presentation = lang === "directory" || lang === "deck" ? lang : undefined
-  return { title, items, lead: body.slice(0, cuts[0]?.at ?? body.length).join("\n"), ...(presentation ? { presentation } : {}), ...(lang === "directory" ? { columns } : {}) }
-}
-
-/** 場所の札らしい語(パス・ファイル名・「:行」)。指摘した人の名前と見分ける(書く順を決めずに済むように) */
-const LOOKS_LIKE_PATH = /[/.]|:\d+$/
-
-/**
- * ```replies の中身を、--- の行で指摘ごとに分けて読む。base は中身の1行目が文書の何行目の前か。
- * 指摘ごとに、最初の行が「状態 | 指摘した人 | 場所」(人と場所は省ける・順は問わない)、続く > の行が指摘の文、残りが対応。
- * 人の札を ![名前](パス) と画像にすると、その画像を人のアイコンにする(GitHub のアイコンを文書のフォルダに保存して指す。外の URL は読まない)
- */
-function parseReplies(body: string[], base: number): ReplyItem[] {
-  const cuts = [-1, ...fenceSplits(body), body.length]
-  return cuts.slice(1).flatMap((end, n): ReplyItem[] => {
-    const from = cuts[n] + 1
-    const lines = body.slice(from, end)
-    const h = lines.findIndex((l) => l.trim())
-    if (h < 0) return []
-    const [status = "", ...rest] = lines[h].split("|").map((x) => x.trim())
-    // 画像の札は人のアイコン(パスを含むので、場所の札と取り違えないよう先に見る)
-    const face = rest.map((x) => IMAGE_LINE.exec(x)).find(Boolean)
-    const at = rest.find((x) => !IMAGE_LINE.test(x) && LOOKS_LIKE_PATH.test(x)) ?? ""
-    const who = face ? face[1].trim() : (rest.find((x) => x && x !== at) ?? "")
-    let q = h + 1
-    while (q < lines.length && /^\s*>/.test(lines[q])) q++
-    const head = base + from + h
-    return [
-      {
-        status,
-        who: who.replace(/^@/, ""),
-        ...(face ? { avatar: face[2].trim() } : {}),
-        at,
-        quote: parseDoc(
-          lines
-            .slice(h + 1, q)
-            .map((l) => l.replace(/^\s*> ?/, ""))
-            .join("\n"),
-          head + 1,
-        ),
-        parts: parseDoc(lines.slice(q).join("\n"), head + (q - h)),
-        line: head + 1,
-      },
-    ]
-  })
+  const intro = body.slice(0, cuts[0]?.at ?? body.length)
+  let lead = intro.join("\n")
+  // 表示・検索・画像保存でページ番号が一致するよう、目次も一枚として扱う。
+  if (lang === "deck" && items.filter((x) => x.chapter).length >= 2 && !items.some((x) => x.name === "目次")) {
+    const notes = intro.flatMap((row) => (row.trim().startsWith("notes ") ? [row.trim().slice(6)] : [])).join("\n")
+    if (notes) lead = intro.filter((row) => !row.trim().startsWith("notes ")).join("\n")
+    items.splice(
+      items.findIndex((x) => x.chapter),
+      0,
+      { name: "目次", contents: true, ...(notes && { notes }), line: base, parts: [] },
+    )
+  }
+  const handout = lang === "deck" && /^handout$/m.test(lead)
+  if (handout) lead = lead.replace(/^handout$/m, "")
+  const overview = lang === "deck" && lead.trim() === "overview"
+  return {
+    title,
+    items,
+    ...(handout ? { handout: true } : {}),
+    ...(overview ? { overview: true, lead: "" } : { lead }),
+    ...(presentation ? { presentation } : {}),
+    ...(lang === "directory" ? { columns } : {}),
+  }
 }
 
 /** 注釈の行「x y | 注釈」「x y 幅 高さ | 注釈」。数は % で、% の字は付けても付けなくてもよい */
@@ -2316,15 +2310,15 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
     } else if (lang === "select" || lang === "deck" || lang === "directory") {
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "select", line, ...parseSelect(body, line, lang, rest), ...(closedBy ? { closedBy } : {}) })
-    } else if (lang === "replies") {
-      const closedBy = innerFenceClash(body, fence)
-      out.push({ type: "replies", line, items: parseReplies(body, line), ...(closedBy ? { closedBy } : {}) })
     } else if (lang === "image") out.push({ type: "image-notes", line, ...parseImageNotes(body, line) })
     else if (isLaneLang(lang)) out.push(parseLane(lang, body, words, line))
     else if (lang === "diff" && words[0]) {
       const m = /^(.+?)(?::(\d+))?$/.exec(words[0])!
       out.push({ type: "diff", code: { path: m[1], line: m[2] ? Number(m[2]) : undefined, diff: body.join("\n") }, line })
-    } else out.push({ type: "code", lang, text: body.join("\n"), line })
+    } else {
+      const range = /^\{(\d+)(?:-(\d+))?\}$/.exec(rest.trim())
+      out.push({ type: "code", lang, text: body.join("\n"), line, ...(range ? { highlight: [Number(range[1]), Number(range[2] ?? range[1])] as [number, number] } : {}) })
+    }
     if (unclosed) out[index].unclosed = true
     i = j
   }
@@ -2332,32 +2326,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
   return out
 }
 
-/** 文書のブロックと、前後の比較の左右・選んで見るの項目・レビューへの対応の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+/** 文書のブロックと、前後の比較の左右・選んで見るの項目の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
-  blocks.flatMap((b) =>
-    b.type === "compare"
-      ? [b, ...allBlocks(b.parts.flat())]
-      : b.type === "select"
-        ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))]
-        : b.type === "replies"
-          ? [b, ...allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))]
-          : [b],
-  )
-/**
- * 書き手の文の部品(allBlocks から、レビューへの対応の > の引用を外したもの)。引用はレビューした人の言葉をそのまま写した所で、
- * 書き手が直せないので、文の書き方の確かめ(数の読み上げ・リンクの行き先・「手順 N」)では見ない。対応の文(parts)は確かめる
- */
-const authoredBlocks = (blocks: DocBlock[]): DocBlock[] =>
-  blocks.flatMap((b) =>
-    b.type === "compare"
-      ? [b, ...authoredBlocks(b.parts.flat())]
-      : b.type === "select"
-        ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))]
-        : b.type === "replies"
-          ? [b, ...authoredBlocks(b.items.flatMap((x) => x.parts))]
-          : [b],
-  )
-
+  blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "select" ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))] : [b]))
 /**
  * 画像(スクリーンショット)の行。1行が丸ごと ![説明](パス) のときだけ画像にする(文の途中の ![ ] は文字のまま)。
  * ビューア(本文の描画)と check・CLI(埋め込み)が同じ規則で見分ける。別々に決めると、check が通した行がビューアで文字のまま出る
@@ -2406,29 +2377,27 @@ const docTables = (b: Extract<DocBlock, { type: "md" }>) => {
 }
 const docTableRows = (b: Extract<DocBlock, { type: "md" }>) => docTables(b).flatMap((t) => t.rows)
 
-/** 文書の画像の行と、表のセルの画像(前後の比較の左右の中も)と、レビューへの対応の人のアイコン。path は書いたままの文字(埋め込んだ画像を引く鍵) */
+/** 文書の画像の行と、表のセルの画像(前後の比較の左右の中も)。path は書いたままの文字(埋め込んだ画像を引く鍵) */
 export function docImages(blocks: DocBlock[]): { alt: string; path: string; line: number }[] {
   return allBlocks(blocks).flatMap((b) =>
-    b.type === "replies"
-      ? b.items.flatMap((x) => (x.avatar ? [{ alt: x.who, path: x.avatar, line: x.line }] : []))
-      : b.type === "image-notes"
-        ? b.path
-          ? [{ alt: b.alt, path: b.path, line: b.line + 1 }]
-          : []
-        : b.type === "md"
-          ? [
-              ...docLines(b).flatMap((l, k) => {
-                const m = IMAGE_LINE.exec(l)
-                return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
+    b.type === "image-notes"
+      ? b.path
+        ? [{ alt: b.alt, path: b.path, line: b.line + 1 }]
+        : []
+      : b.type === "md"
+        ? [
+            ...docLines(b).flatMap((l, k) => {
+              const m = IMAGE_LINE.exec(l)
+              return m ? [{ alt: m[1].trim(), path: m[2].trim(), line: b.line + k }] : []
+            }),
+            ...docTableRows(b).flatMap((r) =>
+              r.cells.flatMap((c) => {
+                const image = cellImage(c)
+                return image ? [{ ...image, line: r.line }] : []
               }),
-              ...docTableRows(b).flatMap((r) =>
-                r.cells.flatMap((c) => {
-                  const image = cellImage(c)
-                  return image ? [{ ...image, line: r.line }] : []
-                }),
-              ),
-            ].sort((x, y) => x.line - y.line)
-          : [],
+            ),
+          ].sort((x, y) => x.line - y.line)
+        : [],
   )
 }
 
@@ -2612,7 +2581,7 @@ export function pageLink(docId: string, href: string): { page: string; hash?: st
 
 /** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) と、画像を包んだリンクは含めない(画像の規則は imageProblem) */
 export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
-  return authoredBlocks(blocks).flatMap((b) =>
+  return allBlocks(blocks).flatMap((b) =>
     b.type === "calendar"
       ? b.events.flatMap((e) => (e.href ? [{ href: e.href, line: e.line }] : []))
       : b.type === "md"
@@ -3185,8 +3154,9 @@ const KIND_NAME: Record<ElementKind, string> = {
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
   activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐(when)・並列(parallel)はその節の書けること。データの flows)"],
   usecases: ["ユースケース図", "目的を本文に添えた手順図 `flow`(部品カタログ catalog.md の「手順図」の節)と、受け入れ条件のチェックリスト `checklist`"],
-  requirements: ["要件図", "決定は本文、選択が必要なら未決事項 `question`(部品カタログ catalog.md の「未決事項」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
+  requirements: ["要件図", "決定は本文、選択肢は表 `md-table`(部品カタログ catalog.md の「表」の節)、作業はチェックリスト `checklist`(「チェックリスト」の節)"],
   "kind: object": ["オブジェクト図", "クラス図 `class`(部品カタログ catalog.md の「クラス図」の節。箱の kind は class・entity・value など)"],
+  "```replies": ["レビューへの対応", "指摘は引用、回答は本文、変更箇所は差分 `diff`(部品カタログ catalog.md の「差分」の節)"],
   "```wbs": ["WBS", "ガントチャート `gantt`(部品カタログ catalog.md の「ガントチャート」の節)か、チェックリスト `checklist`(「チェックリスト」の節)"],
   "```kanban": ["かんばん", "表 `md-table` の対策表(部品カタログ catalog.md の「表」の節。状態のセルは 済み・作業中・未着手 のピルになる)"],
   "```treemap": ["ツリーマップ", "グラフ `chart` の円グラフ(部品カタログ catalog.md の「グラフ」の節)か、サンキー `sankey`(「サンキー」の節)"],
@@ -3927,16 +3897,10 @@ export function validate(raw: unknown): Validation {
     const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
     // 前後の比較の左右に置いたブロックの番号。左右の幅は半分なので、幅の要る部品は外に出させる
     const inCompare = new Set(allBlocks(blocks).flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
-    // 中の囲みの閉じで早く閉じた前後の比較・レビューへの対応の中は、閉じのない囲みがあって当然なので、その囲みの誤り(closedBy)だけを知らせる
+    // 中の囲みの閉じで早く閉じた前後の比較の中は、閉じのない囲みがあって当然なので、その囲みの誤り(closedBy)だけを知らせる
     const clashed = new Set(
       allBlocks(blocks).flatMap((b) =>
-        b.type === "compare" && b.closedBy
-          ? allBlocks(b.parts.flat())
-          : b.type === "select" && b.closedBy
-            ? allBlocks(b.items.flatMap((x) => x.parts))
-            : b.type === "replies" && b.closedBy
-              ? allBlocks(b.items.flatMap((x) => [...x.quote, ...x.parts]))
-              : [],
+        b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "select" && b.closedBy ? allBlocks(b.items.flatMap((x) => x.parts)) : [],
       ),
     )
     // 選んで見るの項目の中に置いたブロック。選ばれていない項目は描かれないので、いつも出すもの(前提)や、選ぶボタンの入れ子は置かせない
@@ -3966,6 +3930,10 @@ export function validate(raw: unknown): Validation {
       // 閉じのない囲みは、文書の終わりまでが囲みの中身になり、後ろの文や部品が黙って消える
       if (b.unclosed && !clashed.has(b))
         need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
+      if (b.type === "code" && b.highlight) {
+        const [start, end] = b.highlight
+        need(start > 0 && start <= end && end <= b.text.split("\n").length, at, "コードの強調範囲は先頭を1行目として、コード内の行を順に指定してください")
+      }
       if (b.type === "code" && removedPart("```" + b.lang)) need(false, at, removedPart("```" + b.lang)!)
       if (b.type === "code" && b.lang === "quadrant") warnings.push({ path: at, message: QUADRANT_GONE })
       if (
@@ -3977,7 +3945,6 @@ export function validate(raw: unknown): Validation {
           b.type === "assumptions" ||
           b.type === "diff" ||
           b.type === "compare" ||
-          b.type === "replies" ||
           b.type === "select" ||
           (b.type === "figure" && b.figure.kind === "calc"))
       )
@@ -4268,7 +4235,7 @@ export function validate(raw: unknown): Validation {
                 "directory の項目名と各列の値を | で区切り、列数を合わせてください",
               )
             if (x.split !== undefined) need(x.split > 0 && x.split < x.parts.length, `文書 ${x.line} 行目`, "スライドの --- の左右に内容を置いてください")
-            need(x.parts.length > 0 || !!b.columns, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
+            need(x.parts.length > 0 || !!b.columns || !!x.contents, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
           }
         }
       }
@@ -4306,31 +4273,6 @@ export function validate(raw: unknown): Validation {
         // 注釈のない画像は、1行の ![説明](パス) で足りる(囲みにする理由がない)
         if (b.path && !b.notes.length && !b.bad.length)
           warnings.push({ path: at, message: "```image に注釈の行がありません。注釈を付けないなら、1行の ![説明](パス) で貼ってください" })
-      }
-      if (b.type === "replies") {
-        if (b.closedBy)
-          need(
-            false,
-            at,
-            `\`\`\`replies の中の \`\`\`${b.closedBy} の囲みの閉じの行で、外の囲みが閉じています。中に差分などの囲みを置くときは、外側を \`\`\`\`replies のように4つ以上の \` で囲み、閉じも同じ数にしてください`,
-          )
-        else need(b.items.length > 0, at, "```replies の中に、指摘ごとに「状態 | 指摘した人 | 場所」の行と、> の行の指摘、対応を書いてください(指摘の間は --- の行で区切ります)")
-        const words = REPLY_STATUS.join("・")
-        for (const x of b.items) {
-          const where = `文書 ${x.line} 行目`
-          const said = (bs: DocBlock[]) => bs.some((y) => y.type === "md")
-          need(
-            (REPLY_STATUS as readonly string[]).includes(x.status),
-            where,
-            `"${x.status}" は対応の状態ではありません。指摘ごとの最初の行の先頭に ${words} のどれかを書いてください`,
-          )
-          // 何への対応かが読めないと、対応が足りているかを読み手が判断できない
-          if (!x.quote.length) warnings.push({ path: where, message: "指摘の文を、状態の行のすぐ後ろに > の行で書いてください(要約でよい)" })
-          if (!x.parts.length) warnings.push({ path: where, message: "対応を書いてください。直したなら差分(```diff)、そうでなければ理由か行き先の文です" })
-          // 直さない・別で対応は差分がないので、理由・行き先の文がないと判断の材料がない
-          else if ((x.status === "直さない" || x.status === "別で対応") && !said(x.parts))
-            warnings.push({ path: where, message: x.status === "直さない" ? "直さない理由を文で書いてください" : "どこで対応するか(イシュー・PR など)を文で書いてください" })
-        }
       }
       if (b.type === "preview") {
         const url = URL.parse(b.url)
@@ -4401,7 +4343,6 @@ export function validate(raw: unknown): Validation {
     const places = pagePlacements(spec)
     const pageIds = pages.map((p) => p.id)
     const known = pageIds.slice(1).map((p) => pageFile(spec.feature.id, p))
-    // 前後の比較の左右・レビューへの対応の文も、文書に直接書いた文と同じに確かめる(指摘の引用は外す。authoredBlocks)
     byPage.forEach((bl, k) => {
       const toc = headsOf[k].filter(inToc)
       const labels = new Set(toc.length >= 2 ? toc.map((h) => h.text) : [])
@@ -4457,7 +4398,7 @@ export function validate(raw: unknown): Validation {
     // 本文の「手順 N」は、手順図の手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
     const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
     if (spec.flows.length)
-      for (const b of authoredBlocks(blocks))
+      for (const b of allBlocks(blocks))
         if (b.type === "md")
           b.text.split("\n").forEach((l, k) => {
             for (const m of l.matchAll(/手順\s*([0-9０-９]+)/g)) {

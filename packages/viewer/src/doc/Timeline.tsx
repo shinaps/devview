@@ -49,7 +49,7 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
       <FigureBar className="mb-1" />
       <ol
         className={cn(
-          "grid gap-x-3 text-sm leading-normal",
+          "grid gap-x-3 text-base leading-normal",
           phased
             ? "grid-cols-[max-content_1rem_max-content_minmax(0,1fr)] @max-[21rem]/timeline:grid-cols-[max-content_1rem_minmax(0,1fr)]"
             : "grid-cols-[max-content_1rem_minmax(0,1fr)]",
@@ -86,12 +86,12 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
             ),
             // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
             <li key={i} data-timeline-item className="contents">
-              <span data-at={x.at} className="py-1.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
+              <span data-at={x.at} className="py-3 text-right font-mono text-sm font-medium text-ink tabular-nums">
                 {mixed ? (
                   <>
                     {dated[i]?.[2] ?? x.at}
                     {dayHead(i) && (
-                      <span data-timeline-date className="block text-fine text-faint">
+                      <span data-timeline-date className="mt-0.5 block text-xs font-normal text-muted-foreground">
                         {dayHead(i)}
                       </span>
                     )}
@@ -101,12 +101,12 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
                 )}
               </span>
               <span className="relative flex justify-center">
-                <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-3" : "top-0", i === items.length - 1 ? "h-3" : "bottom-0")} />
-                <span data-timeline-dot className="relative mt-2.5 size-2.5 rounded-full border-2 border-ink bg-panel" />
+                <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-6" : "top-0", i === items.length - 1 ? "h-6" : "bottom-0")} />
+                <span data-timeline-dot className="relative mt-[1.25rem] size-2 rounded-full bg-faint ring-4 ring-bg" />
               </span>
-              <span className="contents @max-[21rem]/timeline:block @max-[21rem]/timeline:py-1.5">
-                {phased && <span className="py-1.5 @min-[21rem]/timeline:[&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
-                <span data-timeline-text className="py-1.5">
+              <span className="contents @max-[21rem]/timeline:block @max-[21rem]/timeline:py-3">
+                {phased && <span className="py-3 @min-[21rem]/timeline:[&>[data-phase]]:mr-0">{x.phase && <PhaseTag phase={x.phase} />}</span>}
+                <span data-timeline-text className="py-3">
                   <Markdown text={x.text} inline />
                 </span>
               </span>

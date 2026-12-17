@@ -14,7 +14,7 @@ import { Gallery } from "./Gallery"
 import { siteDocument } from "@/lib/load"
 import { keepTop } from "@/lib/keepCenter"
 import { urlPage } from "@/lib/nav"
-import { partURL, movedExample } from "./links"
+import { partURL } from "./links"
 
 // 見本の高さや移動先の名前が変わっても、同じ位置で続けてページを送れるようにする。
 function PartPager({ guide, index }: { guide: Guide; index: number }) {
@@ -42,10 +42,10 @@ function PartPager({ guide, index }: { guide: Guide; index: number }) {
   )
 }
 
-const current = (guide?: Guide, part = urlPage()) => {
+const current = () => {
   const params = new URLSearchParams(location.search)
   const example = params.get("example") ?? undefined
-  return movedExample(guide?.aliases, part, example) ?? { part, example }
+  return { part: urlPage(), example }
 }
 
 function Sidebar({ guide, active, heads }: { guide: Guide; active?: string; heads?: DocHeading[] }) {
@@ -81,11 +81,11 @@ export function usePageNavigation(heads: DocHeading[]) {
   const initial = useSpecData()
   const { guide, model, setPage } = initial
   // 同じ部品でも検索経由で開き直した履歴には、別々の読み位置がある。
-  const initialPlace = { ...current(guide), query: "", top: 0, beforeSearch: 0, visit: 0 }
+  const initialPlace = { ...current(), query: "", top: 0, beforeSearch: 0, visit: 0 }
   // メニュー操作では本文を保つ。同じ部品への再移動時には、直前の選択を持ち越さず URL の見本から開く。
   const [place, setPlace] = useReducer((prev: typeof initialPlace, next: Omit<typeof initialPlace, "visit">) => ({ ...next, visit: prev.visit + 1 }), initialPlace)
   const { query, top, beforeSearch } = place
-  const { part } = current(guide, initial.route)
+  const part = initial.route ?? urlPage()
   const search = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
   const savePlace = (value = query, position = main.current?.scrollTop) => {
@@ -100,7 +100,7 @@ export function usePageNavigation(heads: DocHeading[]) {
     const origin = query.trim() ? beforeSearch : (main.current?.scrollTop ?? 0)
     // 検索前も現在も先頭なら scrollend は発生しない。
     if (!next.trim()) savePlace("", origin)
-    setPlace({ ...current(guide), query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
+    setPlace({ ...current(), query: next, top: next.trim() ? 0 : origin, beforeSearch: origin })
   }
   const item = guide?.items.find((i) => i.key === part)
   const gallery = guide?.pages.find((x) => x.gallery)
@@ -114,7 +114,7 @@ export function usePageNavigation(heads: DocHeading[]) {
   useEffect(() => {
     if (!index) return
     const pop = (event: PopStateEvent) => {
-      setPlace({ ...current(guide), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
+      setPlace({ ...current(), query: event.state?.guideQuery ?? "", top: event.state?.guideTop ?? 0, beforeSearch: event.state?.beforeSearch ?? 0 })
     }
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -134,6 +134,25 @@ export function usePageNavigation(heads: DocHeading[]) {
     if (!guide || !page || !index) return
     if (browsing || !native) document.title = (query.trim() ? "検索" : (item?.name ?? page.title)) + " – " + guide.title
     const el = main.current!
+    // 先行する図が遅れて広がっても、指定した見本の見出しを読み始めにする。
+    const target =
+      !top && !browsing && item && place.example ? Array.from(el.querySelectorAll<HTMLElement>("[data-example]")).find((x) => x.dataset.example === place.example) : undefined
+    if (target) {
+      const align = () => {
+        el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top
+        keepTop(target)
+      }
+      align()
+      const observer = new ResizeObserver(align)
+      observer.observe(target.closest("article")!)
+      const cancel = new AbortController()
+      const stop = () => {
+        observer.disconnect()
+        cancel.abort()
+      }
+      for (const event of ["wheel", "touchstart", "pointerdown", "keydown"]) window.addEventListener(event, stop, { capture: true, passive: true, signal: cancel.signal })
+      return stop
+    }
     const restore = () => {
       el.scrollTop = top
       // 履歴の復元中は遅れて配置される図の中心よりも、保存した上端を優先する。
@@ -177,7 +196,7 @@ export function usePageNavigation(heads: DocHeading[]) {
       }
     }
     setPage(urlPage())
-    setPlace({ ...current(guide), query: "", top: 0, beforeSearch: 0 })
+    setPlace({ ...current(), query: "", top: 0, beforeSearch: 0 })
     // キーボードでも Enter を繰り返せるよう、ページ送りにフォーカスを残す。
     if ((a.rel !== "prev" && a.rel !== "next") || !next.search) main.current?.focus({ preventScroll: true })
   }

@@ -16,7 +16,7 @@
 
 - 追加ページは `layout.pages`。各ページは一意の `key`（トップは空文字）、`title`、任意の `nav`（上部の表示名）・`group`（左の分類）。本文は `document`（指定した文書の ID）または `source`（短い Markdown）。
 - `sections` は上から順に配置。`type` が `cards`・`actions`・`links` なら `links: [{ "to": "ページのキー" }]`。文書全体の `doc:weekly` と外部 HTTPS はリンクに `title` も付ける。`tabs` は1ページに1組で、各タブに `key`、`title`、`source` か `preview`（見本のキー）。`markdown` は `source` を指定。
-- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。
+- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。見本全体を `select` で囲むと各例を縦に表示する。選択操作を試す見本だけ `keepMenu: true`。
 
 ### 実装レビューのデータ
 
@@ -80,9 +80,10 @@
   ] }],
   "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "server", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない",
     "calls": [{ "from": "web", "to": "server", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
+    "requestExample": { "size": 245760 },
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],
-    "response": { "status": "200", "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
-    "errors": [{ "status": "413", "code": "too_large", "desc": "10MB を超えている。" }] }],
+    "response": { "status": "200", "example": { "url": "https://example.org/put/abc" }, "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
+    "errors": [{ "status": "413", "code": "too_large", "example": { "code": "too_large" }, "desc": "10MB を超えている。" }] }],
   "questions": [{ "id": "Q-1", "text": "どの画像形式を使いますか。", "survey": true, "owner": "利用者", "due": "未定" }]
 }
 ```

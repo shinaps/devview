@@ -16,10 +16,13 @@ export function useRowCenters(base: RefObject<HTMLElement | null>, selector: str
     const el = base.current
     if (!el) return
     const measure = () => {
-      const top = el.getBoundingClientRect().top
+      // スライドの縮尺がかかった画面座標を、線を描く SVG の座標に戻す。
+      const { top, height } = el.getBoundingClientRect()
+      if (!height) return
+      const ratio = el.offsetHeight / height
       const next = [...el.querySelectorAll<HTMLElement>(selector)].map((r) => {
         const b = r.getBoundingClientRect()
-        return Math.round((b.top + b.bottom) / 2 - top)
+        return Math.round(((b.top + b.bottom) / 2 - top) * ratio)
       })
       setYs((p) => (p.length === next.length && p.every((v, i) => v === next[i]) ? p : next))
     }

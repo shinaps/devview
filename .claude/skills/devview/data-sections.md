@@ -104,7 +104,8 @@
 - `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す)
 - `replacedBy`
 - `request[]`
-- `response {status, fields}`(返すもの。`event` 以外は書く)
+- `requestExample`(リクエスト本文の JSON 例。実データや認証情報は入れない)
+- `response {status, example, fields}`(返すもの。`event` 以外は書く)
 - `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ)
 
 ### `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]`
@@ -132,6 +133,7 @@
 ### `endpoints[].errors[]`
 
 - `status`(HTTP の状態(例: `404`))
+- `example`
 - `code`(エラーの名前(例: `UNAUTHORIZED`))
 - `desc`
 - `change`

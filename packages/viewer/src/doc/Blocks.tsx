@@ -1,14 +1,12 @@
-import { REPLY_STATUS, type DocBlock, type ReplyItem, type ReplyStatus, type StatItem, type TreeItem } from "@shinaps/devview-schema"
-import { CircleX, CornerDownRight, File, Folder, TriangleAlert, UserRound, type LucideIcon } from "lucide-react"
+import { type DocBlock, type StatItem, type TreeItem } from "@shinaps/devview-schema"
+import { CircleX, File, Folder, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Fragment, useContext, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react"
 import { rem, useBoxWidth } from "@/lib/measure"
-import { useSpecData } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { InCompare } from "@/lib/overlay"
+import { InCompare, InSlide } from "@/lib/overlay"
 import { compareRows, sideUnits } from "@/lib/figures"
 import { Markdown, shortItem } from "../components/Markdown"
-import { List, panelClass, Pill, STRUCK } from "../components/parts"
-import { Badge } from "../components/ui/badge"
+import { panelClass, Pill, STRUCK } from "../components/parts"
 
 /**
  * ファイルツリー(```tree)。実装レビューで「どこを触ったか」、設計で「どこに何を置くか」を、字下げの木で見せる。
@@ -79,22 +77,32 @@ function statRows(n: number, fit: number): number[] {
 export function Stats({ items }: { items: StatItem[] }) {
   const ref = useRef<HTMLDivElement>(null)
   // 比べる表の中では、数のカードの枠を付けない(表の行の線の中に、もう1つ枠を重ねない)
-  const bare = useContext(InCompare)
+  const slide = useContext(InSlide)
+  const bare = useContext(InCompare) || slide
   const width = useBoxWidth(ref)
   const fit = Math.max(1, Math.floor((width + rem(STAT_GAP)) / rem(STAT_MIN + STAT_GAP)))
   const rows = statRows(items.length, fit)
   // どの行も、いちばん枚数の多い行の幅でカードを割る(5枚を 3+2 にしたとき、2枚の行のカードだけ広くならないように)
   const cols = Math.max(...rows)
   return (
-    <div ref={ref} className="grid gap-3">
+    <div ref={ref} className={slide ? "grid gap-10" : "grid gap-3"}>
       {rows.map((count, r) => {
         const from = rows.slice(0, r).reduce((a, b) => a + b, 0)
         return (
-          <div key={r} data-stat-row className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          <div key={r} data-stat-row className={slide ? "grid gap-6" : "grid gap-3"} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {items.slice(from, from + count).map((x, i) => (
-              <div key={i} data-stat-tone={x.tone} className={cn("grid min-w-0 content-start gap-1.5", !bare && cn(panelClass, "px-3 py-3 sm:px-5 sm:py-4"))}>
+              <div
+                key={i}
+                data-stat-tone={x.tone}
+                className={cn(
+                  "grid min-w-0 content-start gap-1.5",
+                  slide &&
+                    "gap-4 text-center [&_[data-stat-value]]:text-[72px] [&_[data-stat-value]]:leading-tight [&_[data-stat-note]]:justify-center [&_[data-stat-note]]:text-[20px]",
+                  !bare && cn(panelClass, "px-3 py-3 sm:px-5 sm:py-4"),
+                )}
+              >
                 {/* 名前も短い1文なので、注記と同じく文節で揃えて折る(「推す案を全部やった着 / 地」のように語の途中で折れない) */}
-                <span className={cn("text-sm font-medium text-muted-foreground", shortItem(x.label))}>
+                <span className={cn(slide ? "text-[26px] font-semibold" : "text-sm font-medium text-muted-foreground", shortItem(x.label))}>
                   <Markdown text={x.label} inline />
                 </span>
                 {/* 列数が確定した幅で、初回描画前に文字サイズを測り直す。 */}
@@ -225,90 +233,5 @@ export function Compare({ heads, parts, block }: { heads: string[]; parts: DocBl
         </section>
       ))}
     </div>
-  )
-}
-
-/**
- * 対応の状態の色。直したは済んだ色(緑)、別で対応はまだ残る仕事なので注意の色、答えたは墨、直さないは灰色。
- * 対策表の状態(済み・作業中・決定待ち・未着手)と同じ色の役割に合わせ、文書の中で同じ色が違う意味にならないようにする
- */
-const REPLY_VARIANT = { 直した: "new", 直さない: "secondary", 別で対応: "modified", 答えた: "progress" } as const
-
-/**
- * レビューの指摘への対応(```replies)。指摘ごとに1行で、状態のピル・指摘した場所と人・指摘の文・対応(文と差分)を上から並べる。
- * 指摘と対応を同じ行に組にするのは、指摘の一覧と変更の一覧を別々に見せると、どの変更がどの指摘への答えかを読み手が突き合わせることになるため。
- * 指摘(人の言葉)は、人の印(名前の頭文字)と名前の下に吹き出しで置く。対応(自分の言葉)は吹き出しの下に、返信の矢印を頭に付けて置く。
- * 指摘を控えめな文字の色にして名前を頭に並べるだけでは、名前が人の名前に見えず、指摘の文も対応の文と見分けにくかった。並びは書いた順(指摘された順)のまま
- */
-export function Replies({ items, block }: { items: ReplyItem[]; block: (b: DocBlock) => ReactNode }) {
-  const images = useSpecData().model.images
-  return (
-    <List>
-      {items.map((x, i) => {
-        // アイコンの画像があれば、名前は出さない(見慣れた顔で誰か分かり、名前の行のぶん指摘が上に詰まる)。名前は画像の代わりの文字と、指したときの札に残す
-        const face = x.avatar ? images[x.avatar] : undefined
-        const named = !!x.who && !face
-        return (
-          <div key={i} data-reply={x.status} className="grid gap-2 px-4.5 py-3.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              {(REPLY_STATUS as readonly string[]).includes(x.status) && (
-                <Badge data-reply-status variant={REPLY_VARIANT[x.status as ReplyStatus]}>
-                  {x.status}
-                </Badge>
-              )}
-              {x.at && <code className="min-w-0 text-sm break-all">{x.at}</code>}
-            </div>
-            {/* 指摘は人のアイコンから出る吹き出しにする(誰かが言ったことだと、名前を読む前に形で分かる)。名前は吹き出しの頭に置く。
-              名前の行がないときは、吹き出しをアイコンの隣に並べ、アイコンを吹き出しの口の高さ(上)に揃える */}
-            {(x.quote.length > 0 || x.who) && (
-              <div data-reply-quote className={cn("grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2.5 gap-y-1", named ? "items-center" : "items-start")}>
-                {/* 人の印は、アイコンの画像(GitHub のアイコンなど。レビューの画面で見慣れた顔で誰の指摘か分かる)、なければ名前の頭文字
-                  (同じ人の指摘が続くと、名前を読まなくても同じ人だと分かる)。名前もなければ人のアイコン */}
-                <span aria-hidden={!face} className="flex size-7 items-center justify-center overflow-hidden rounded-full bg-hover text-sm font-semibold text-muted-foreground">
-                  {face ? (
-                    <img data-reply-avatar src={face.src} alt={x.who} title={x.who} className="size-full object-cover" />
-                  ) : x.who ? (
-                    [...x.who][0]?.toUpperCase()
-                  ) : (
-                    <UserRound className="size-4" />
-                  )}
-                </span>
-                {named && (
-                  <span data-reply-who className="min-w-0 text-sm font-semibold break-all">
-                    {x.who}
-                  </span>
-                )}
-                {/* 吹き出しは名前の下に、文の長さまでにする(行の幅いっぱいに伸ばすと、ただの囲みに見えて吹き出しに見えない)。
-                  左上に、人の印のほうへなめらかに尖る口を付け、どこから出た言葉かを示す(口は吹き出しと同じ地の色の1つの形で描き、枠は付けない。
-                  枠のある吹き出しに角を回した四角を重ねた口は、継ぎ目が目立った)。
-                  地は soft より1段濃い hover にする(ダークの枠の地の上で、soft では吹き出しの形がほとんど見えなかった) */}
-                <div data-reply-bubble className={cn("relative col-start-2 min-w-0 justify-self-start rounded-xl rounded-tl-none bg-hover px-4 py-2.5", !named && "row-start-1")}>
-                  <svg aria-hidden viewBox="0 0 10 14" className="absolute top-0 -left-2.5 h-3.5 w-2.5 fill-hover">
-                    <path d="M10 0H1.6C.5 0 0 1.1.7 1.9 3.4 5 6.6 9.3 10 14Z" />
-                  </svg>
-                  {/* 部品(差分・コード)の上下の余白は本文の中の大きさなので、吹き出しの中では詰める */}
-                  <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-2">
-                    {x.quote.map((b, k) => (
-                      <Fragment key={k}>{block(b)}</Fragment>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-            {x.parts.length > 0 && (
-              // 返信の矢印をアイコンの列に置き、下の文と差分が上の吹き出しへの答えだと示す(吹き出しの外に並ぶ文が、次の指摘の前置きにも読めないように)
-              <div data-reply-body className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2.5">
-                <CornerDownRight aria-hidden className="mt-[0.3em] size-4 justify-self-center text-muted-foreground" />
-                <div className="min-w-0 [&>:first-child]:mt-0 [&>:last-child]:mb-0 [&_[data-block]]:my-3">
-                  {x.parts.map((b, k) => (
-                    <Fragment key={k}>{block(b)}</Fragment>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )
-      })}
-    </List>
   )
 }

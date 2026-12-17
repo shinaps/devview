@@ -137,45 +137,27 @@ await writeFile("orders.png", image)`,
           ),
         ),
     },
-    { key: "examples", title: "作例", description: "設計・実装レビュー・運用手順の文書を開く" },
+    { key: "examples", title: "作例" },
     { key: "changelog", title: "更新履歴", description: "最近の変更と改善", source: updates.map((entry) => "## " + entry).join("\n\n") },
   ]
 }
 
-const moved = [
-  ["stage-views", "段階の図", "architecture"],
-  ["story", "ストーリー", "flow"],
-  ["pie", "円グラフ", "chart"],
-  ["list", "種類ごとの一覧", "api", "実装レビュー"],
-  ["decision", "判断", "prose"],
-  ["impact", "影響", "prose"],
-  ["review-focus", "レビューの注目点", "prose"],
-  ["assumptions", "前提", "prose"],
-] as const
-
 const examples = [
-  ["photo-upload", "実装レビュー", "写真アップロードの設計と実装の差分"],
+  ["photo-upload", "実装レビュー", "写真送信の設計と実装の差分"],
   ["order-payments", "注文と決済", "注文から決済までのシステム構成"],
-  ["serve", "DevView の自動更新", "ファイルの保存からブラウザへの反映まで"],
-  ["catalog#例: 運用手順", "運用手順", "対応の流れとチェックリスト"],
-  ["infra-multicloud", "インフラ構成図", "複数のクラウドにまたがる構成"],
-  ["catalog", "部品カタログ", "文書を通して部品を確認する"],
+  ["serve", "DevView の自動更新", "保存から画面更新までの流れ"],
+  ["runbook", "リリース手順", "公開前の確認と切り戻しの判断"],
 ]
 
 const demos = [
   ["trace", "性能分析", "注文履歴の取得に、全体の 500 ms のうち 380 ms かかっています。"],
   ["architecture", "設計", "写真の保存先と API のつながりを確認できます。"],
   ["diff", "実装レビュー", "登録後すぐに写真を表示できるよう、レスポンスに URL を追加します。"],
-  ["deck", "提案資料", "送信に失敗した写真だけを再送できるようにします。"],
+  ["deck", "技術発表", "そのテスト、本当にブラウザで動かす必要ありますか？"],
   ["stats", "日次レポート", "注文処理の集計結果を、Slack に送る画像にまとめます。"],
   ["chart", "障害レポート", "鍵を入れ替えた後にエラー率が上がり、元に戻すと 1% を下回りました。"],
 ]
 
-export const aliases = [
-  ...moved.flatMap(([key, name, part, example]) => [key, name].map((from) => ({ from, part, example: example ?? name }))),
-  ...["list", "種類ごとの一覧"].map((from) => ({ from, variant: "テーブル", part: "table", example: "テーブル一覧" })),
-  ...["pie", "円グラフ"].map((from) => ({ from, variant: "ドーナツ", part: "chart", example: "ドーナツ" })),
-]
 const links = (...keys: string[]) => keys.map((to) => ({ to }))
 const methods = { type: "cards" as const, links: links("skills", "cli", "library") }
 const integrations = { type: "cards" as const, title: "外部連携", links: links("slack", "workers", "github") }
@@ -193,7 +175,15 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
         break
       case "examples":
         page.nav = "作例"
-        page.sections = [{ type: "links", links: examples.map(([id, title, description]) => ({ to: "doc:" + id, title, description })) }]
+        page.sections = [
+          {
+            type: "cards",
+            links: [
+              { to: "deck", title: "技術発表", description: "そのテスト、本当にブラウザで動かす必要ありますか？" },
+              ...examples.map(([id, title, description]) => ({ to: "doc:" + id, title, description })),
+            ],
+          },
+        ]
         break
       case "cli":
         page.sections = [
@@ -257,7 +247,6 @@ export function officialSite(items: GuideItem[]): Guide {
     title: "DevView",
     description: "図表を含む HTML 文書や画像を作る DevView の使い方。Skills、CLI、ライブラリ、外部連携、部品と作例。",
     repository: "https://github.com/shinaps/devview",
-    aliases,
     pages: guidePages(items),
     items: items.map((i) => ({
       ...i,

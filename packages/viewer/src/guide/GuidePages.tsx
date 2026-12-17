@@ -22,7 +22,7 @@ export function Detail({ item, example, guide, gallery }: { item: GuideItem; exa
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
       {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}
       <div className="[&>article>*:has([data-capture-busy])~*]:invisible">
-        <DocExample source={item.body} selection={{ heading: item.name, initial: example, pick: (name) => rememberExample(item.key, name) }} />
+        <DocExample source={item.body} selection={{ stack: !item.keepMenu, heading: item.name, initial: example, pick: (name) => rememberExample(item.key, name) }} />
       </div>
     </>
   )

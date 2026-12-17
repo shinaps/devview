@@ -77,7 +77,7 @@ import { Table, TableBody } from "@/components/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn, reveal, scrollBehavior } from "@/lib/utils"
 import { FONT, rem, textWidth, wideCap } from "../lib/measure"
-import { StagedCtx } from "../lib/overlay"
+import { InSlide, StagedCtx } from "../lib/overlay"
 import { parseHunk, useHighlight, type Token } from "../lib/highlight"
 import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
@@ -206,8 +206,8 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
   return <UICard className={cn("mb-5 print:break-inside-avoid", className)} {...props} />
 }
 
-export function CardHead({ children }: { children: ReactNode }) {
-  return <CardHeader>{children}</CardHeader>
+export function CardHead({ children, className }: { children: ReactNode; className?: string }) {
+  return <CardHeader className={className}>{children}</CardHeader>
 }
 
 /** removed なら取り消し線を引く(削除する要素だと見出しだけで分かるように) */
@@ -235,13 +235,13 @@ export type Tracks = ReturnType<typeof sharedTracks>
 /** 狭い表の積み方: 1行目に名前と型(と札)、2行目に説明。狭い画面(max-md)と、説明の列が残らない幅の表(data-stacked)で同じ形にする */
 const STACKED = cn(
   "block [&_tbody]:block",
-  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-2.5 [&_tbody:last-child>tr:last-child]:border-b-0 [&_tr[data-section]]:py-1.5",
+  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-1.5 [&_tbody:last-child>tr:last-child]:border-b-0 [&_tr[data-section]]:py-1.5",
   "[&_td]:border-0 [&_td]:p-0 [&_td:empty]:hidden [&_td:last-child]:basis-full",
   "[&_tr[data-change]_td]:bg-transparent [&_tr[data-change=new]]:bg-new/8 [&_tr[data-change=modified]]:bg-mod/8 [&_tr[data-change=removed]]:bg-err/8",
 )
 const STACKED_MD = cn(
   "max-md:block max-md:[&_tbody]:block",
-  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-2.5 max-md:[&_tbody:last-child>tr:last-child]:border-b-0 max-md:[&_tr[data-section]]:py-1.5",
+  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-1.5 max-md:[&_tbody:last-child>tr:last-child]:border-b-0 max-md:[&_tr[data-section]]:py-1.5",
   "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
   "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
 )
@@ -266,7 +266,7 @@ export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sec
       <Table
         style={{ "--cols": tracks.tracks } as CSSProperties}
         className={cn(
-          !stacked && "md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents md:[&_td+td]:border-l md:[&_tr[data-section]>td]:py-1.5",
+          !stacked && "md:[&_td]:py-1 md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents md:[&_td+td]:border-l md:[&_tr[data-section]>td]:py-1.5",
           // 区切りの帯の行(受け取る・返す 201 など)。列をまたいで1本の帯にし、地の色で区切りの始まりを示す
           "[&_tr[data-section]]:bg-soft [&_tr[data-section]>td]:col-span-full [&_tr[data-section]>td]:bg-soft",
           // 区切りの最後の行の下の線は残し(次の帯との境)、表の最後の行だけ引かない(カードの枠と重なる)
@@ -1114,7 +1114,8 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
     const side = digits * textWidth("0", size, 400, true) + rem(1.25) + longest + rem(0.75)
     return hunkSides(rows.filter((r): r is DiffLine => !("gap" in r))).length * side + 3 > wideCap()
   }, [staged, rows, digits])
-  const wrap = wrapPref || tooWide
+  const inSlide = useContext(InSlide)
+  const wrap = inSlide || wrapPref || tooWide
   return (
     // 吹き出しの中(peek)は行き先でもコピーの的でもないので、目印を付けない。枠は吹き出しの枠が持つ
     <figure
@@ -1134,7 +1135,7 @@ function SplitDiff({ code, bare, peek }: { code: CodeRef; bare?: boolean; peek?:
           </span>
         )}
         {/* 押した状態(折り返す)は、地の色とアイコンの濃さで示す。何のボタンか・今どちらかはツールチップと読み上げの名前で分かる */}
-        {!peek && (
+        {!peek && !inSlide && (
           <span className="ml-auto">
             <ToolToggle tip={wrap ? "折り返す" : "折り返さない"} pressed={wrap} icon={WrapText} onClick={toggleWrap} data-diff-wrap="" />
           </span>
@@ -1399,10 +1400,7 @@ export function KindGlyph({ kind, icon, className }: { kind: ComponentKind; icon
 export function Method({ method }: { method: string }) {
   return (
     // 幅は最小だけ揃え、「subscription」のような長い札は広げる(固定の幅だと切れる)
-    <span
-      data-method
-      className={cn("inline-block h-5 min-w-12 flex-none rounded-sm border border-line bg-soft px-1 text-center font-mono text-fine leading-4.5 font-semibold text-ink")}
-    >
+    <span data-method className="inline-block min-w-12 flex-none rounded-md bg-current/10 px-2 py-1 text-center font-mono text-xs font-semibold">
       {method}
     </span>
   )

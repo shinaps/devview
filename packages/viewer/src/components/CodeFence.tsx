@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { copyText } from "../lib/clipboard"
 import { useHighlight, type Token } from "../lib/highlight"
-import { InCompare } from "../lib/overlay"
+import { InCompare, InSlide } from "../lib/overlay"
 
 /** 1行ずつ(行継続の \ を含めて1つのコマンド)コピーできる言語。console は行頭のプロンプト($ か %)の行だけをコマンドとみなす */
 const SHELL = new Set(["sh", "bash", "shell", "zsh", "console", "shellsession"])
@@ -101,7 +101,7 @@ const MESSAGE: Record<Result, () => string> = {
  * 文書の中のコード(```sh など)。右上に、いつも見えるコピーのボタンを置く(運用の手順では、コマンドを打ち写すと間違える)。
  * シェルのコードは、コマンドごとに左の印からも1つずつコピーできる。<…> の差し替える所は色で見せる
  */
-export function CodeFence({ lang, text }: { lang: string; text: string }) {
+export function CodeFence({ lang, text, label, highlight }: { highlight?: [number, number]; lang: string; text: string; label?: ReactNode }) {
   const l = lang.toLowerCase()
   const { lines, busy } = useHighlight(text, fencePath(l))
   const raw = useMemo(() => text.split("\n"), [text])
@@ -141,7 +141,9 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
   // 片側は本文の半分の幅しかなく、横に送る表示では1画面に入る字が少なすぎて読めず、行末が切れても気づけない。
   // 折り返しを切り替えるボタンも置かない(半分の幅の見出しに置く場所がなく、置いても横に送る表示は読めないため)。枠の中の枠にならないよう、外枠と「コピー」の行を付けず、
   // コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す
-  const wrap = useContext(InCompare)
+  const inCompare = useContext(InCompare)
+  const inSlide = useContext(InSlide)
+  const wrap = inSlide || inCompare || label !== undefined || !!highlight
 
   return (
     // 色が届くまでは配置中の印を付ける(表示の完了と画像は、色の付いた状態を待つ)
@@ -149,17 +151,18 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
       data-code
       data-code-wrap={wrap || undefined}
       data-capture-busy={busy || undefined}
-      className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !wrap && "border border-line")}
+      className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !inCompare && "border border-line")}
     >
       {/* 比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
       <div
         className={cn(
           "flex items-center justify-end gap-2",
-          wrap
+          inCompare
             ? "absolute top-1 right-1 z-[1] rounded-md bg-soft opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 has-[[data-copy-status]:not(:empty)]:opacity-100"
             : "min-h-9 border-b border-line py-1 pr-1 pl-3",
         )}
       >
+        {label && <span className="mr-auto text-xs font-medium">{label}</span>}
         <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
           {notice?.line === undefined && notice && MESSAGE[notice.result]()}
         </span>
@@ -183,6 +186,7 @@ export function CodeFence({ lang, text }: { lang: string; text: string }) {
             return (
               <FenceRow
                 key={k}
+                emphasized={highlight && k + 1 >= highlight[0] && k + 1 <= highlight[1]}
                 wrap={wrap}
                 tokens={marks ? markPlaceholders(tokens) : tokens}
                 after={
@@ -234,14 +238,15 @@ function dropLead(tokens: Mark[], n: number): Mark[] {
   return out
 }
 
-function FenceRow({ tokens, after, wrap, children }: { tokens: Mark[]; after?: ReactNode; wrap?: boolean; children?: ReactNode }) {
+function FenceRow({ tokens, after, wrap, children, emphasized }: { emphasized?: boolean; tokens: Mark[]; after?: ReactNode; wrap?: boolean; children?: ReactNode }) {
   // 折り返すときは、行の頭の字下げを字ではなく左の余白で付ける(字のまま置くと、続きの行が字下げの位置にそろわない)
   const lead = wrap ? (/^[ \t]*/.exec(tokens.map((t) => t.content).join(""))?.[0].length ?? 0) : 0
   const shown = dropLead(tokens, lead)
   const line = (
     <span
       data-code-line
-      className={wrap ? "block min-w-0 whitespace-pre-wrap wrap-anywhere" : "whitespace-pre"}
+      data-emphasis={emphasized || undefined}
+      className={cn(wrap ? "block min-w-0 whitespace-pre-wrap wrap-anywhere" : "whitespace-pre", emphasized && "w-full bg-code-fn/10 font-semibold")}
       style={wrap ? { paddingLeft: `${Math.min(lead, 24) + WRAP_INDENT}ch`, textIndent: `-${WRAP_INDENT}ch` } : undefined}
     >
       {shown.map((t, i) => (

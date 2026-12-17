@@ -1,5 +1,6 @@
 import { type Endpoint, type Field } from "@shinaps/devview-schema"
 import { Prose } from "../components/Markdown"
+import { CodeFence } from "@/components/CodeFence"
 import { MoveRight } from "lucide-react"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
 import { BADGE_CHROME, FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
@@ -273,9 +274,15 @@ export function EndpointCard({ e }: { e: Endpoint }) {
   )
   const tracks = useFieldTracks(lists, e.errors)
   const shared = useContext(SharedEndpoint)
+  const examples = [
+    { label: "リクエスト例", body: e.requestExample },
+    { label: "レスポンス例", status: e.response?.status, body: e.response?.example },
+    ...e.errors.map((x) => ({ label: "エラー例", status: x.status ?? x.code, body: x.example, error: true })),
+  ].filter((x) => x.body !== undefined)
+  const tone = e.method === "GET" ? "text-code-fn" : e.method === "POST" ? "text-new" : e.method === "DELETE" ? "text-err" : "text-mod"
   return (
-    <Card data-ref={e.id}>
-      <CardHead>
+    <Card data-ref={e.id} className="@container/api mb-8 rounded-none border-0 border-t bg-transparent">
+      <CardHead className="px-0 border-none pt-5 pb-3">
         {/* 版を上げた API は、前のメソッドとパスを取り消し線で今の前に置き、「POST /v1/charges → POST /v2/payments」と1枚で読ませる */}
         {(e.before?.method || e.before?.path) && (
           <span data-was-endpoint className="inline-flex min-w-0 items-center gap-1.5">
@@ -288,73 +295,88 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             </span>
           </span>
         )}
-        <Method method={e.method} />
+        <span className={tone}>
+          <Method method={e.method} />
+        </span>
         <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
+
         <Change change={e.change} />
         <ReviewOf id={e.id} label onlyIssues />
         <ImpactOf id={e.id} />
-        <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-xs wrap-anywhere text-muted-foreground">
           {/* 認証の方式は見出しを付けて出す(「セッション」だけでは何の値か読めない) */}
           {e.auth && e.auth !== shared.auth && <span data-auth>認証 {e.auth}</span>}
           {/* イベントの発行するコンポーネントは、下の経路の頭に出る(同じチップを1枚のカードに2回出さない) */}
           {e.method !== "event" && e.component !== shared.component && <RefChip id={e.component} />}
         </span>
       </CardHead>
-      {/*
-        説明・経路の段、項目の表、キャッシュの段を横線で区切って縦に積む。項目の表はテーブルのカードと同じくカードの端まで広げ、
-        受け取る・返す・エラーを帯の行で区切った1つの表にする(区切りごとに左の列へ見出しを置くと、見出しが行の間に浮いて、どの行までがその区切りか読めない)
-      */}
-      <div className="divide-y divide-line text-sm">
-        {(e.summary || e.method === "event") && (
-          <div className="grid gap-3.5 px-4.5 py-3.5">
-            {e.summary && <p className="text-base">{e.summary}</p>}
-            {e.method === "event" && (
+      {e.summary && <p className="mb-4 text-base wrap-anywhere">{e.summary}</p>}
+      <div className={examples.length ? "grid gap-5 @min-[48rem]/api:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "min-w-0"}>
+        <div className="min-w-0 text-sm [&_td]:border-x-0! [&_tr[data-section]>td]:bg-transparent [&_tr[data-section]>td]:font-semibold [&_tr[data-section]>td]:text-ink">
+          {e.method === "event" && (
+            <div className="grid gap-3.5 px-4.5 py-3.5">
               <Part head="経路">
                 <EventRoute e={e} />
               </Part>
-            )}
-            {e.method === "event" && e.key && (
-              <Part head="順序のキー">
-                <code data-event-key className="font-mono">
-                  {e.key}
-                </code>
-              </Part>
-            )}
-          </div>
-        )}
-        {(e.request.length > 0 || (e.method === "event" && e.fields.length > 0) || e.response || e.errors.length > 0) && (
-          <FieldTable tracks={tracks} sections>
-            {e.request.length > 0 && <Fields head="受け取る" fields={e.request} optional="任意" />}
-            {e.method === "event" && e.fields.length > 0 && <Fields head="ペイロード" fields={e.fields} optional="省略あり" />}
-            {e.response &&
-              (e.response.fields.length > 0 ? (
-                <Fields
-                  head={
-                    <>
-                      返す <code>{e.response.status}</code>
-                    </>
-                  }
-                  fields={e.response.fields}
-                  optional="省略あり"
-                />
-              ) : (
-                <tbody data-fields>
-                  <Section
+              {e.key && (
+                <Part head="順序のキー">
+                  <code data-event-key className="font-mono">
+                    {e.key}
+                  </code>
+                </Part>
+              )}
+            </div>
+          )}
+          {(e.request.length > 0 || (e.method === "event" && e.fields.length > 0) || e.response || e.errors.length > 0) && (
+            <FieldTable tracks={tracks} sections>
+              {e.request.length > 0 && <Fields head="リクエスト" fields={e.request} optional="任意" />}
+              {e.method === "event" && e.fields.length > 0 && <Fields head="ペイロード" fields={e.fields} optional="省略あり" />}
+              {e.response &&
+                (e.response.fields.length > 0 ? (
+                  <Fields
                     head={
                       <>
-                        返す <code>{e.response.status}</code>
-                        <span className="ml-3 font-normal">本文なし</span>
+                        レスポンス <code className="text-new">{e.response.status}</code>
                       </>
                     }
+                    fields={e.response.fields}
+                    optional="省略あり"
                   />
-                </tbody>
-              ))}
-            {e.errors.length > 0 && <Errors errors={e.errors} />}
-          </FieldTable>
-        )}
-        {e.cache && (
-          <div className="px-4.5 py-3">
-            <Part head="キャッシュ">{e.cache}</Part>
+                ) : (
+                  <tbody data-fields>
+                    <Section
+                      head={
+                        <>
+                          レスポンス <code className="text-new">{e.response.status}</code>
+                          {e.response.example === undefined && <span className="ml-3 font-normal">本文なし</span>}
+                        </>
+                      }
+                    />
+                  </tbody>
+                ))}
+              {e.errors.length > 0 && <Errors errors={e.errors} />}
+            </FieldTable>
+          )}
+          {e.cache && (
+            <div className="px-4.5 py-3">
+              <Part head="キャッシュ">{e.cache}</Part>
+            </div>
+          )}
+        </div>
+        {examples.length > 0 && (
+          <div className="grid min-w-0 content-start gap-3">
+            {examples.map((x, i) => (
+              <CodeFence
+                key={i}
+                lang="json"
+                text={JSON.stringify(x.body, null, 2)}
+                label={
+                  <>
+                    {x.label} {x.status && <code className={"error" in x ? "text-err" : "text-new"}>{x.status}</code>}
+                  </>
+                }
+              />
+            ))}
           </div>
         )}
       </div>

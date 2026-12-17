@@ -95,7 +95,7 @@ export function firstFigure(model: Model, ids: string[], stories: Plan["stories"
 }
 
 /**
- * 文書全体の並べ方。ブロックを描く順(比較の左右・レビューへの対応の指摘と答えの中まで)にたどり、並べるブロックごとの Plan を決める。
+ * 文書全体の並べ方。ブロックを描く順(比較の左右・選択肢の中まで)にたどり、並べるブロックごとの Plan を決める。
  * 入れ子の中も数えないと、同じカードが対応の中で2回描かれる。
  * 前提を描くブロックは、上の段の最初の ```devview assumptions だけ(schema の autoSections と同じく上の段しか見ない。
  * 比較・対応の中の前提を数えると、終わりに足す前提の節と2回出たり、上の段の前提が入れ子の中の前提に負けて消えたりする)。
@@ -118,8 +118,7 @@ export function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
         seen.forEach((id) => after.add(id))
       }
       seen = after
-    } else if (b.type === "replies") b.items.forEach((x) => [...x.quote, ...x.parts].forEach(walk))
-    else if (b.type === "embed" || b.type === "list") {
+    } else if (b.type === "embed" || b.type === "list") {
       const plan = b.type === "embed" ? planEmbed(model, b.ids, seen) : planList(model, b.what, seen)
       plans.set(b, plan)
     }

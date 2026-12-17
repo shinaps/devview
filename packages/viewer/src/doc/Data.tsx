@@ -55,6 +55,7 @@ type KeyItem = { k: string; mark?: keyof typeof MARK_CHANGE }
 
 /* フィールド表の1つのセルの左右の余白(px-4.5 の両側)。列の幅はセルの余白を含めて決める */
 const CELL_PAD = rem(2.25)
+const storageCard = "mb-3 [&>[data-slot=card-header]]:py-2 [&>[data-slot=card-footer]]:py-2"
 /** FieldTree の入れ子の1段の字下げ(parts の INDENT と同じ)と、子の行の「└」の後ろの間 */
 const INDENT = 18
 const TREE_MARK_GAP = rem(0.375)
@@ -108,12 +109,18 @@ function useTableTracks(t0: Table): Tracks {
         const nulls = b.null !== undefined && b.null !== !!c.null
         const nul = nulls ? was(nullText(c.null), nullText(b.null), FONT.sm) : c.null ? textWidth("NULL", FONT.sm, 400, true) : 0
         type = Math.max(type, was(c.type, b.type, FONT.sm) + (nul ? rem(0.375) + nul : 0))
-        // 札の列は、いちばん広い札1枚(と印)の幅にする。札が2枚以上の行は縦に重ねる(札の合計の幅を取ると、ほとんどの行で空いたまま説明の列が細くなる)
-        for (const x of keyItems(t, c))
-          tag = Math.max(
-            tag,
-            textWidth(keyLabel(x.k), FONT.fine, 400) + BADGE_CHROME + (x.mark ? MARK_GAP + textWidth(CHANGE_LABEL[MARK_CHANGE[x.mark]], FONT.fine, 600) + BADGE_CHROME : 0),
-          )
+        // キーは同じ行の組み合わせで読む。説明が入らないときだけ FieldTable が説明を下段に送る。
+        const keys = keyItems(t, c)
+        const width = keys.reduce(
+          (sum, x, i) =>
+            sum +
+            (i ? TAG_GAP : 0) +
+            textWidth(keyLabel(x.k), FONT.fine, 400) +
+            BADGE_CHROME +
+            (x.mark ? MARK_GAP + textWidth(CHANGE_LABEL[MARK_CHANGE[x.mark]], FONT.fine, 600) + BADGE_CHROME : 0),
+          0,
+        )
+        tag = Math.max(tag, width)
         if (c.fields?.length) walk(t, c.fields, depth + 1)
       })
     for (const t of tables) walk(t, t.columns, 0)
@@ -386,7 +393,7 @@ export function TableCard({ t }: { t: Table }) {
   const part = layoutKeys(t, "PART")
   const cluster = layoutKeys(t, "CLUSTER")
   return (
-    <Card data-ref={t.name}>
+    <Card data-ref={t.name} className={storageCard}>
       <CardHead>
         <StoreIcon store={t.store} />
         <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
@@ -398,7 +405,7 @@ export function TableCard({ t }: { t: Table }) {
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
       {(t.desc || t.retention || part.length > 0 || cluster.length > 0 || t.indexes.length > 0) && (
-        <div className="grid gap-1 border-b border-line px-4.5 py-3 text-sm text-muted-foreground">
+        <div className="grid gap-1 border-b border-line px-4.5 py-2 text-sm text-muted-foreground">
           {t.desc && (
             <p data-table-desc>
               <Prose text={t.desc} />
@@ -501,7 +508,7 @@ export function TableCard({ t }: { t: Table }) {
 /** バケット1つのカード(キーの形と決まり) */
 export function BucketCard({ b }: { b: Bucket }) {
   return (
-    <Card data-ref={b.name}>
+    <Card data-ref={b.name} className={storageCard}>
       <CardHead>
         <StoreIcon store={b.store} />
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
@@ -511,7 +518,7 @@ export function BucketCard({ b }: { b: Bucket }) {
         <ImpactOf id={b.name} />
       </CardHead>
       {/* キーの形は見出しの下に名前を付けて出す(見出しの行の照合・影響のチップの後ろに並べると、何の文字列か分からない) */}
-      <div className="grid gap-2 px-4.5 py-3.5">
+      <div className="grid gap-1 px-4.5 py-2">
         <p data-bucket-key className="flex flex-wrap items-baseline gap-2 text-sm">
           <span className="text-xs text-muted-foreground">キー</span>
           <code className="min-w-0 wrap-anywhere text-ink">{b.key}</code>

@@ -49,7 +49,7 @@ import { OrientKeyCtx, StagedCtx } from "../lib/overlay"
 import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
-import { Compare, FileTree, Replies, Stats } from "./Blocks"
+import { Compare, FileTree, Stats } from "./Blocks"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { ChartBlock, chartLabel } from "./Charts"
@@ -85,7 +85,7 @@ function DrawnChips({ ids }: { ids: string[] }) {
   )
 }
 
-type ExampleSelection = { heading: string; initial?: string; pick: (name: string) => void }
+type ExampleSelection = { stack: boolean; heading: string; initial?: string; pick: (name: string) => void }
 
 /** ガイドでも本文と同じブロック・カードの配置と操作を使う。文書が自動で足す節は見本に混ぜない。 */
 export function DocExample({ source, thumbnail = false, selection }: { source: string; thumbnail?: boolean; selection?: ExampleSelection }) {
@@ -98,7 +98,22 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
         <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
           <DocPlanCtx value={plan}>
             {blocks.map((block, i) =>
-              blocks.length === 1 && block.type === "select" && selection ? <SelectBlock key={i} block={block} selection={selection} /> : <Block key={i} block={block} />,
+              blocks.length === 1 && block.type === "select" && selection && !block.presentation ? (
+                selection.stack ? (
+                  block.items.map((item, j) => (
+                    <section key={j} data-example={item.name} className="mt-10 border-t border-line pt-7 first:border-0 first:pt-0 [&>:last-child]:mb-0">
+                      <h2 className="mb-4 text-lg font-semibold">{item.name}</h2>
+                      {item.parts.map((part, k) => (
+                        <Block key={k} block={part} />
+                      ))}
+                    </section>
+                  ))
+                ) : (
+                  <SelectBlock key={i} block={block} selection={selection} />
+                )
+              ) : (
+                <Block key={i} block={block} />
+              ),
             )}
           </DocPlanCtx>
         </article>
@@ -351,7 +366,7 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
   )
 }
 
-/** 中の差分・コードを列の外へ広げない枠(比べる表の片側・レビューへの対応の行は、枠の外へはみ出すと隣の側や枠の外に重なる) */
+/** 中の差分・コードを列の外へ広げない枠(比べる表の片側は、枠の外へはみ出すと隣の側や枠の外に重なる) */
 const NO_WIDE = "[--wide-l:0px] [--wide-r:0px]"
 
 /** 列の幅(外の箱から空きを除いた幅)。Wide の中身の列の幅のときの幅と、入るかを測るときの幅 */
@@ -360,7 +375,7 @@ const COLUMN_W = "calc(100% - var(--wide-l, 0px) - var(--wide-r, 0px))"
 /**
  * 列の外の空き(Column の --wide-l・--wide-r)へ広げる差分・コード。幅は2つだけ: 列の幅で行が入れば列の幅、入らなければ空きの全部
  *(行の長さで幅を変えると、続けて並ぶ差分の左の端が1つずつずれ、揃っていない理由が読み手に分からない)。
- * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表・レビューへの対応の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
+ * 目次があれば右の端は列に揃えたまま左へ、なければ左右へ同じだけ広げる。比べる表の中では、その枠が空きを 0 にして枠の幅に収める(NO_WIDE)。
  * 入るかは、いつも列の幅に置いて横にあふれるかで測る(広げた幅で測ると、広げる → 入る → 戻す → あふれる を繰り返す)。
  * 測るのは描く前(useLayoutEffect)で、測る間だけ列の幅にしてすぐ戻すので、画面には出ない。測り直すのは外の箱の幅(画面の幅・列の幅・空き)と、中身の大きさや描き替え(折り返すの切り替えなど)があったとき。
  * 画像の写し台(列の外に描く)では列の幅のまま。
@@ -407,7 +422,7 @@ function Wide({ children }: { children: ReactNode }) {
 }
 
 /**
- * 文書のブロック。headIds がないのは、比較の左右・レビューへの対応の中に入れ子で描くブロック。
+ * 文書のブロック。headIds がないのは、比較の左右の中に入れ子で描くブロック。
  * 入れ子の文の見出しは目次の項目ではない(outline は文書の一番上の段の見出しだけを数える)ので、目次の送り先の印を付けない
  */
 function SiteCard({ block: b }: { block: Extract<DocBlock, { type: "preview" }> }) {
@@ -423,7 +438,7 @@ function SiteCard({ block: b }: { block: Extract<DocBlock, { type: "preview" }> 
       rel="noreferrer"
       className="my-6 flex flex-wrap items-center gap-4 rounded-xl border border-line bg-panel p-4 wrap-anywhere hover:border-line-2"
     >
-      {meta?.image && /^data:image\/(png|jpeg|webp);base64,/.test(meta.image) && <img src={meta.image} alt="" className="w-44 max-w-full rounded-lg object-contain" />}
+      {meta?.image && /^data:image\/(png|jpeg|webp);base64,/.test(meta.image) && <img src={meta.image} alt="" className="w-72 max-w-full rounded-lg object-contain" />}
       <div className="grid min-w-0 flex-1 basis-52 gap-1">
         <strong>{b.title || meta?.title || url.hostname}</strong>
         {description && <span className="text-sm">{description}</span>}
@@ -472,7 +487,7 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
       return (
         <Part name="code" label="コードブロック">
           <Wide>
-            <CodeFence lang={b.lang} text={b.text} />
+            <CodeFence lang={b.lang} text={b.text} highlight={b.highlight} />
           </Wide>
         </Part>
       )
@@ -524,12 +539,6 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
       return <ImageNotes alt={b.alt} path={b.path} notes={b.notes} />
     case "select":
       return <SelectBlock block={b} />
-    case "replies":
-      return (
-        <Part name="replies" label="レビューへの対応" className={cn("leading-normal", NO_WIDE)}>
-          <Replies items={b.items} block={nested} />
-        </Part>
-      )
     case "preview":
       return <SiteCard block={b} />
     case "calendar":
@@ -622,7 +631,8 @@ function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type:
       <div ref={root} data-block={b.presentation} data-select-item={item.name} data-select-count={b.items.length} data-select-index={b.items.indexOf(item)} className="mt-7 mb-6">
         <View
           key={reset}
-          data={b}
+          // 一覧は初期表示だけ。文中リンクや画像保存でページを指定されたら、その1枚を描く。
+          data={reset && b.overview ? { ...b, overview: false } : b}
           index={b.items.indexOf(item)}
           pick={(i) => {
             keepTop(root.current)

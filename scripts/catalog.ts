@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { documentData } from "../packages/cli/src/html.ts"
+import { documentData, inlineData, withDocumentData } from "../packages/cli/src/html.ts"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
 import { officialSite } from "./guide-pages.ts"
 
@@ -17,7 +17,8 @@ import { buildRuntimes } from "./live-runtimes.ts"
 await buildRuntimes()
 const root = join(import.meta.dirname, "..")
 const i = process.argv.indexOf("-o")
-const bundled = process.argv.includes("--bundle") && !process.argv.includes("--flat")
+const flat = process.argv.includes("--flat")
+const bundled = process.argv.includes("--bundle") && !flat
 
 const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
 // ER図の見本には、テーブルの多い EC(マルチテナントの SaaS)のデータを足す(写真のアップロードのテーブルだけでは、複雑な図が読めるかを見せられない)
@@ -27,27 +28,38 @@ const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => parts.includes(`devview ${x.id}`))]
-// 案を数で比べる表(metrics と案の values)の見本も、カタログでだけ足す
-spec.questions.push({
-  id: "Q-9",
-  text: "サムネイルをどこで作るか。",
-  owner: "テックリード",
-  due: "2026-12-20",
-  metrics: [
-    { name: "月額", unit: "円", better: "lower" },
-    { name: "工数", unit: "人日" },
-    { name: "p95", unit: "ms", better: "lower" },
-    { name: "処理量", unit: "枚/秒", better: "higher" },
-  ],
-  options: [
-    { title: "今の Worker で作る", values: { 月額: 1280000, 工数: 0, p95: 950, 処理量: 40 } },
-    { title: "画像変換のサービスに任せる", values: { 月額: 420000, 工数: 5, p95: 320, 処理量: 400 } },
-    { title: "キューで後から作る", values: { 月額: 160000, 工数: 12, p95: 2400, 処理量: 400 } },
-  ],
-  recommend: 2,
-  reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
-})
-// 手続き名で呼ぶ API(tRPC など)の見本も、カタログでだけ足す(写真のアップロードのサンプルは REST なので)
+// 案を数で比べる表(metrics と案の values)の見本も、描画検査にだけ足す
+if (flat) {
+  spec.questions.push({
+    id: "Q-9",
+    text: "サムネイルをどこで作るか。",
+    owner: "テックリード",
+    due: "2026-12-20",
+    metrics: [
+      { name: "月額", unit: "円", better: "lower" },
+      { name: "工数", unit: "人日" },
+      { name: "p95", unit: "ms", better: "lower" },
+      { name: "処理量", unit: "枚/秒", better: "higher" },
+    ],
+    options: [
+      { title: "今の Worker で作る", values: { 月額: 1280000, 工数: 0, p95: 950, 処理量: 40 } },
+      { title: "画像変換のサービスに任せる", values: { 月額: 420000, 工数: 5, p95: 320, 処理量: 400 } },
+      { title: "キューで後から作る", values: { 月額: 160000, 工数: 12, p95: 2400, 処理量: 400 } },
+    ],
+    recommend: 2,
+    reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
+  })
+} else delete spec.questions
+const [sign, register, photos] = ["E-1", "E-2", "E-3"].map((id) => spec.endpoints.find((e: { id: string }) => e.id === id))
+const key = "uploads/sea.jpg"
+sign.requestExample = { contentType: "image/jpeg", size: 245760 }
+sign.response.example = { key, url: "https://example.org/put/abc" }
+sign.errors[0].example = { code: "too_large" }
+register.requestExample = { key }
+register.response.example = { photo: { id: "ph_42", createdAt: "2026-12-09T09:41:00Z" } }
+register.errors[0].example = { code: "not_uploaded" }
+photos.response.example = { items: [{ id: "ph_42", url: "https://example.org/sea.jpg" }] }
+// 手続き名で呼ぶ API(tRPC など)の見本(写真のアップロードのサンプルは REST なので)
 spec.endpoints.push({
   id: "E-9",
   method: "mutation",
@@ -64,7 +76,7 @@ spec.endpoints.push({
     { code: "NOT_FOUND", desc: "写真がない" },
   ],
 })
-// 手順の多い流れ(続きの手順図に区切って描かれる)の見本も、カタログでだけ足す。同じ組の行き来と戻りがある12手順
+// 手順の多い流れ(続きの手順図に区切って描かれる)の見本。同じ組の行き来と戻りがある12手順
 spec.flows.push({
   id: "F-9",
   title: "写真を差し替える",
@@ -84,7 +96,7 @@ spec.flows.push({
     { from: "api", to: "web", label: "差し替え済み", type: "return" },
   ],
 })
-// 分岐のある流れ(どれか1つだけが起きる枝)の見本も、カタログでだけ足す
+// 分岐のある流れ(どれか1つだけが起きる枝)の見本
 spec.flows.push({
   id: "F-8",
   title: "写真を登録する",
@@ -96,7 +108,7 @@ spec.flows.push({
     { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら", must: true, say: "期限の切れた URL で送った写真は登録せず、置き場所から消します。" },
   ],
 })
-// 分岐の後の続き・枝の終わり・合流と、新規の手順の見本も、カタログでだけ足す
+// 分岐の後の続き・枝の終わり・合流と、新規の手順の見本
 spec.flows.push({
   id: "F-10",
   title: "期限切れの登録を断る",
@@ -110,7 +122,7 @@ spec.flows.push({
     { from: "api", to: "web", label: "登録済みを返す", type: "return" },
   ],
 })
-// 並列の手順(parallel)の見本も、カタログでだけ足す。写真を消すとき、原本と行を同時に消し、両方が済んでから返す
+// 並列の手順(parallel)の見本。写真を消すとき、原本と行を同時に消し、両方が済んでから返す
 spec.flows.push({
   id: "F-13",
   title: "写真を消す",
@@ -122,7 +134,7 @@ spec.flows.push({
     { from: "api", to: "web", label: "2つが済んだら 204 を返す", type: "return" },
   ],
 })
-// API の変更前と変更後(版を上げたパス・型の変更・改名)の見本も、カタログでだけ足す
+// API の変更前と変更後(版を上げたパス・型の変更・改名)の見本
 spec.endpoints.push({
   id: "E-10",
   method: "POST",
@@ -141,7 +153,7 @@ spec.endpoints.push({
   ],
   response: { status: "201", fields: [{ name: "captured_at", type: "string", null: true, desc: "売上を確定した時刻", change: "modified", before: { null: false } }] },
 })
-// 返すヘッダのあるエラー・エラーの新規・すべてのメソッド(ANY)の見本も、カタログでだけ足す
+// 返すヘッダのあるエラー・エラーの新規・すべてのメソッド(ANY)の見本
 spec.endpoints.push({
   id: "E-11",
   method: "ANY",
@@ -159,7 +171,7 @@ spec.endpoints.push({
     { status: "503", code: "maintenance", desc: "メンテナンス中", change: "removed" },
   ],
 })
-// イベント(発行するコンポーネント・トピック・受けるコンポーネント・キー・ペイロード)の見本も、カタログでだけ足す
+// イベント(発行するコンポーネント・トピック・受けるコンポーネント・キー・ペイロード)の見本
 spec.endpoints.push({
   id: "E-12",
   method: "event",
@@ -174,7 +186,7 @@ spec.endpoints.push({
     { name: "owner_id", type: "string", required: true },
   ],
 })
-// 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本も、カタログでだけ足す
+// 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本
 spec.data.tables.push({
   store: "db",
   name: "sessions",
@@ -193,7 +205,7 @@ spec.data.tables.push({
     { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
   ],
 })
-// 段階に添付する図(view)の見本も、カタログでだけ足す。デプロイの3段階の手順に、その時点の ER図を添付する
+// 段階に添付する図(view)の見本。デプロイの3段階の手順に、その時点の ER図を添付する
 spec.flows.push({
   id: "F-11",
   title: "表示名の列を足すデプロイ",
@@ -204,7 +216,7 @@ spec.flows.push({
     { from: "api", to: "db", label: "古い列 name を消す", attach: "V-3", say: "前の版がすべて止まってから消します。" },
   ],
 })
-// 時刻・時間の条件(timer)の見本も、カタログでだけ足す。時刻で起動する手順と、待ってからやり直す自分自身への手順
+// 時刻・時間の条件(timer)の見本。時刻で起動する手順と、待ってからやり直す自分自身への手順
 spec.flows.push({
   id: "F-12",
   title: "送りかけの写真を片付ける",
@@ -258,7 +270,7 @@ delete spec.review.focus
 const storyIds = new Set(spec.stories.map((x: { id: string }) => x.id))
 delete spec.stories
 for (const flow of spec.flows) for (const step of flow.steps) delete step.story
-for (const q of spec.questions) if (storyIds.has(q.target)) delete q.target
+for (const q of spec.questions ?? []) if (storyIds.has(q.target)) delete q.target
 spec.review.items = spec.review.items.filter((r: { target: string }) => !storyIds.has(r.target))
 spec.review.items.find((r: { target: string }) => r.target === "E-1").note = "10 MB を超える写真では URL を発行せず、413 を返すことを確認しました。"
 // 構成図の「降りる」(parent)の見本: THUMBS の中身(変換を待つ行列と変換のワーカー)を子にする。全体の図では THUMBS の箱に畳まれ、
@@ -283,17 +295,14 @@ try {
   // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
   const images = docImages(parseDoc(parts))
   for (const x of images) {
-    // 画像はフォルダの中にも置く(レビューへの対応の人のアイコンは avatars/ の下)
     mkdirSync(dirname(join(dir, x.path)), { recursive: true })
     copyFileSync(join(root, "catalog", x.path), join(dir, x.path))
   }
   const cli = join(root, "packages/cli/bin/devview.js")
   if (!bundled) execFileSync(process.execPath, [cli, "check", file], { stdio: "inherit" })
   // --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
-  writeFileSync(md, process.argv.includes("--flat") ? flattenSelects(catalogDoc(parts)) : catalogDoc(parts))
-  // インフラ構成図の見本(Google Cloud・Cloudflare・AWS を混ぜた構成)も一緒に入れ、上のメニューで切り替えて見せる
-  // (構成図は1つのデータのコンポーネントをすべて描くので、写真のアップロードの図に混ぜると両方とも読みにくい)
-  if (!process.argv.includes("--flat")) writeFileSync(file, JSON.stringify({ ...spec, layout: officialSite(catalogItems(parts)) }))
+  writeFileSync(md, flat ? flattenSelects(catalogDoc(parts)) + readFileSync(join(root, "scripts/fixtures/catalog-extra.md"), "utf8") : catalogDoc(parts))
+  if (!flat) writeFileSync(file, JSON.stringify({ ...spec, layout: officialSite(catalogItems(parts)) }))
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
   execFileSync(
     process.execPath,
@@ -301,25 +310,32 @@ try {
       cli,
       "publish",
       file,
-      join(root, "examples/infra-multicloud.json"),
-      ...(process.argv.includes("--flat") ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md")]),
+      ...(flat ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md"), join(root, "catalog/runbook.md")]),
       "-o",
       out,
     ],
     {
       stdio: bundled ? "pipe" : "inherit",
-      env: bundled ? { ...process.env, DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
+      env: bundled ? { ...process.env, DEVVIEW_PREVIEWS: "0", DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
     },
   )
-  if (!process.argv.includes("--flat")) {
-    const html = readFileSync(out, "utf8")
-    const data = documentData(html)
+  if (!flat) {
+    const template = readFileSync(out, "utf8")
+    // 配布用の見本はネットワークに依存せず、公式ページと同じ画像を埋め込む。
+    const bundle = JSON.parse(documentData(template))
+    const image = readFileSync(join(root, "docs/guide.png")).toString("base64")
+    bundle.previews = { "https://shinaps.github.io/devview/": { image: "data:image/png;base64," + image } }
+    const data = inlineData(bundle)
+    const html = withDocumentData(template, data).replace(
+      "</title>",
+      '</title><meta property="og:image" content="https://raw.githubusercontent.com/shinaps/devview/main/docs/guide.png">',
+    )
     if (bundled) {
       const dist = join(root, "packages/cli/dist")
       replaceOutput(join(dist, "catalog.json"), data)
     }
     const site = bundled ? (i >= 0 ? resolve(process.argv[i + 1]) : join(root, "dist/site/index.html")) : out
-    if (site !== out) replaceOutput(site, html)
+    replaceOutput(site, html)
     console.log("DevView ガイド  " + site)
   }
 } finally {

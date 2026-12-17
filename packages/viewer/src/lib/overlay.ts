@@ -14,6 +14,9 @@ export const useOverlayHeight = () => useContext(OverlayCtx)
 export const StagedCtx = createContext<number | null>(null)
 export const STAGE_SCREEN_H = 1000
 
+/** 発表と画像保存では横に送れないため、コードの長い行を折り返す。 */
+export const InSlide = createContext(false)
+
 /**
  * 前後の比較(compare)の片側の中か。片側は本文の半分の幅で、比較の枠の中にあるので、中の部品は描き方を変える
  * (コードはいつも折り返す・指標のカードは枠を付けない。枠の中に枠を重ねない)

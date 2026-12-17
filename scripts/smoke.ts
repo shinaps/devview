@@ -1288,35 +1288,6 @@ if (!filter) prep().catch(() => {})
   const [days] = parseDoc("```chart\n日 | A\n1月1日 | 1\n1月4日 | 2\n```")
   if (days.type !== "chart") throw new Error("chart として読めない")
   if (chartAxisKind(days.chart) !== "time") fail("日付の横軸が時刻の軸として読まれない")
-  // レビューへの対応: --- で指摘ごとに分け(中の囲みの --- では分けない)、人と場所は順を問わず読み、状態のない・理由のない対応を知らせる
-  {
-    const [rp] = parseDoc("````replies\n直した | src/a.ts:3 | alice\n> 定数を設定に\n直しました。\n```diff src/a.ts:3\n-a\n+b\n```\n---\n直さない | bob\n> x\n---\n済み\n> y\n````")
-    if (rp.type !== "replies") throw new Error("replies として読めない")
-    const [a, b] = rp.items ?? []
-    if (rp.type !== "replies" || rp.items.length !== 3) fail(`レビューへの対応の指摘の数が違う(${JSON.stringify(rp.items?.length)})`)
-    else {
-      if (a.at !== "src/a.ts:3" || a.who !== "alice" || a.line !== 2 || a.parts.map((x) => x.type).join() !== "md,diff" || a.quote[0]?.line !== 3)
-        fail(`レビューへの対応の指摘の読み方が違う(${JSON.stringify(a)})`)
-      if (b.who !== "bob" || b.at) fail("場所のない指摘の、指摘した人が読めない")
-      const r = run("````replies\n直した | src/a.ts:3 | alice\n> 定数を設定に\n直しました。\n```diff src/a.ts:3\n-a\n+b\n```\n---\n直さない | bob\n> x\n---\n済み\n> y\n````")
-      if (!r.errors.some((e) => e.message.includes('"済み" は対応の状態ではありません'))) fail("対応の状態でない語を check が知らせない")
-      if (!r.warnings.some((w) => w.path === "文書 10 行目" && w.message.includes("対応を書いてください")))
-        fail(`対応のない指摘を check が知らせない(${JSON.stringify(r.warnings)})`)
-      if (r.warnings.some((w) => w.path === "文書 2 行目")) fail("差分と文のある対応まで check が知らせる")
-      if (!run("```replies\n直した\n> x\n```diff a.ts\n-a\n+b\n```\n```").errors.some((e) => e.message.includes("囲みが閉じています")))
-        fail("中の囲みで閉じたレビューへの対応を check が知らせない")
-      if (!run("````replies\n直さない\n> x\n```ts\nconst a = 1\n```\n````").warnings.some((w) => w.message.includes("直さない理由")))
-        fail("理由の文のない「直さない」を check が知らせない")
-    }
-    // 人の札を画像で書くと、説明が名前・パスが人のアイコンになり(パスを場所と取り違えない)、画像として埋め込む・確かめる対象に入る
-    const face = parseDoc("```replies\n直した | ![alice](avatars/alice.png) | src/a.ts:3\n> x\n直しました。\n```")[0]
-    if (face.type !== "replies") throw new Error("replies として読めない")
-    const f = face.items?.[0]
-    if (f?.who !== "alice" || f?.avatar !== "avatars/alice.png" || f?.at !== "src/a.ts:3") fail(`レビューへの対応の人のアイコンの読み方が違う(${JSON.stringify(f)})`)
-    if (!docImages([face]).some((x) => x.path === "avatars/alice.png" && x.alt === "alice")) fail("レビューへの対応の人のアイコンが、埋め込む画像に入らない")
-    if (!run("```replies\n直した | ![alice](https://example.com/a.png)\n> x\n直しました。\n```").errors.some((e) => e.message.includes("URL")))
-      fail("人のアイコンに外の URL を書いても check が知らせない")
-  }
   // 画像(注釈): 1行目の画像と、点(x y)・範囲(x y 幅 高さ)の注釈を読み、% の字は付けても付けなくてもよい。読めない行・画像の外・はみ出す範囲・文のない注釈・画像のない囲みは check のエラー
   {
     const [sh] = parseDoc("```image\n![画面](a.png)\n10 20 | 点\n30% 40% 20% 10% | 範囲\n```")
@@ -1724,7 +1695,7 @@ if (!filter) prep().catch(() => {})
   const noView = validate({ feature: { id: "x", title: "x" }, doc: "```journey\nsection a\n選ぶ | 4 | 利用者 | attach V-9\n```" })
   if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("ジャーニーの行動に添付したない図を check が知らせない")
   // なくした部品(役割の重なる図)は、黙って捨てたりコードとして出したりせず、代わりの部品とカタログの節を案内するエラーにする
-  for (const k of ["```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
+  for (const k of ["```replies", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
     const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n" + k + "\nx\n```\n---\nb\n````" }).errors
     if (!errs.some((e) => e.message === removedPart(k) && /はありません。.+「.+」の節.*で書いてください$/.test(e.message)))
       fail(`${k} を check が代わりの部品を案内するエラーにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
@@ -1736,7 +1707,9 @@ if (!filter) prep().catch(() => {})
     for (const m of [
       block,
       QUADRANT_GONE,
-      ...["activities", "usecases", "requirements", "kind: object", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(removedPart),
+      ...["activities", "usecases", "requirements", "kind: object", "```replies", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"].map(
+        removedPart,
+      ),
     ]) {
       const named = [...(m ?? "").matchAll(/`([^`]+)`/g)].map((x) => x[1])
       if (!named.length || named.some((k) => !keys.has(k))) fail(`なくした部品の案内に、代わりの表現のキーがないか、カタログにないキーがある(${m || "案内なし"})`)
@@ -2224,7 +2197,7 @@ if (!filter) prep().catch(() => {})
   // 囲みの閉じは、開きと同じ数以上の ` だけの行。言語を書いた行は中身。閉じのない囲みは、どの言語でも知らせる
   const [md, after] = parseDoc("````md\n```ts\nx\n```\n````\n後ろ")
   if (md?.type !== "code" || md.text !== "```ts\nx\n```" || after?.type !== "md") fail("```md の見本の中の ```ts の行で、外の囲みが閉じる")
-  for (const lang of ["ts", "md", "chart", "devview", "compare a | b", "replies", "gantt", ""])
+  for (const lang of ["ts", "md", "chart", "devview", "compare a | b", "gantt", ""])
     if (!safe(`閉じのない ${lang}`, { feature, doc: "前\n```" + lang + "\nx" }).errors.some((e) => e.path === "文書 2 行目" && e.message.includes("閉じの行がありません")))
       fail(`閉じのない \`\`\`${lang} を check が知らせない`)
   for (const f of [
@@ -2271,13 +2244,6 @@ if (!filter) prep().catch(() => {})
   if (env(" PORT=3000") || env("+PORT=3000")) fail("秘密でない .env の値(PORT=3000)を check がエラーにする")
   const envPath = safe(".env", { feature, doc: "```diff .env:1\n@@ -1 +1 @@\n+PORT=3000\n```" }).warnings.find((w) => w.message.includes("値が見えています"))?.path
   if (!envPath || envPath.endsWith(".diff")) fail(`秘密でない .env の値の注意の場所が文書の行でない(${envPath})`)
-  // レビューへの対応の > の引用はレビューした人の言葉で書き手が直せないので、文の確かめ(リンクの行き先)では見ない。対応の文は確かめる
-  const replyLinks = safe("引用のリンク", {
-    feature,
-    doc: "```replies\n直した | alice\n> [ここ](#quoted-x) を直してください\n[直した所](#reply-x) を見てください\n```",
-  }).warnings.map((w) => w.message)
-  if (replyLinks.some((m) => m.includes('"#quoted-x"'))) fail("レビューへの対応の > の引用の中のリンクまで、行き先を check が確かめる")
-  if (!replyLinks.some((m) => m.includes('"#reply-x"'))) fail("レビューへの対応の文のリンクの行き先を check が確かめない")
 }
 
 // 外へのリンクのアイコンを取る決まり(手元のアドレスへ行かない・種類と大きさ・キャッシュ・時間の上限)
@@ -3078,7 +3044,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
             if (bad) throw new Error(bad)
           }
         })
-      // 押して開く所を作らない: インスペクタや開閉の部品が残っていない
+      // 初期表示で仕様の詳細を読むための操作は不要
       if (full)
         await step(`spec ${s} no inspector`, async () => {
           // 拡大・画像の明るさは本文を隠さず、同じ内容の見え方だけを変える。
@@ -7187,37 +7153,6 @@ const checkWriter = async (page) => {
     .first()
     .waitFor({ timeout: 8000 })
     .catch(() => {})
-  // レビューへの対応: 指摘ごとに状態のピル・指摘した人の名前つきの指摘の文・対応が並び、直した差分は行の中に左右で出る
-  const replies = await page.evaluate(() => {
-    const box = document.querySelector('main [data-block="replies"]')
-    if (!box) return null
-    const rows = [...box.querySelectorAll("[data-reply]")]
-    return {
-      n: rows.length,
-      pills: rows.map((r) => r.querySelector("[data-reply-status]")?.textContent ?? "").join(","),
-      // 誰の指摘かは、アイコンの画像(名前は画像の代わりの文字)か、画像のない人は名前で分かる。画像のある人の名前は重ねて出さない
-      who: rows.every((r) => (r.querySelector("[data-reply-avatar]") as HTMLImageElement)?.alt || r.querySelector("[data-reply-who]")),
-      twice: rows.some((r) => r.querySelector("[data-reply-avatar]") && r.querySelector("[data-reply-who]")),
-      // 画像で書いた人はアイコンの画像、書かない人(carol)は頭文字
-      faces: rows.map((r) => ((r.querySelector("[data-reply-avatar]") as HTMLImageElement)?.naturalWidth ? "img" : "-")).join(","),
-      diff: !!rows[0]?.querySelector('[data-reply-body] [data-block="diff"]'),
-      // 指摘(人の言葉)は地の色の付いた吹き出しに入り、自分の答えはその外に出る
-      muted:
-        !!rows[0]?.querySelector("[data-reply-bubble]") &&
-        getComputedStyle(rows[0].querySelector("[data-reply-bubble]")).backgroundColor !== "rgba(0, 0, 0, 0)" &&
-        !rows[0].querySelector("[data-reply-quote] [data-reply-body]"),
-    }
-  })
-  if (!replies) fail("レビューへの対応が描かれない")
-  else {
-    if (replies.n !== 4 || replies.pills !== "直した,直さない,別で対応,答えた") fail(`レビューへの対応の指摘か状態のピルが違う(${JSON.stringify(replies)})`)
-    if (!replies.who) fail("レビューへの対応の指摘の文に、指摘した人の名前が付かない")
-    if (replies.twice) fail("レビューへの対応で、アイコンの画像のある人の名前も出ている")
-    if (replies.faces !== "img,img,img,-") fail(`レビューへの対応の人のアイコンの画像が出ない(${replies.faces})`)
-    if (!replies.diff) fail("レビューへの対応の、直した差分が行の中に出ない")
-    if (!replies.muted) fail("レビューへの対応の指摘が地の色の吹き出しに入らず、答えと見分けられない")
-  }
-
   // 画像(注釈): 文書のすべての注釈付きの画像で、吹き出しは図の中に収まり、吹き出しどうしも、どの指す所(範囲の枠・点)にも重ならず、文が切れず、文字は 16px。
   // 吹き出しの形(体と口)は1本の path で塗りと縁を持ち(口の付け根に縁の切れ目や重ねた形の継ぎ目がない)、口の先は、画像の位置と注釈の %(data-at)から求めた指す所
   //(点ならその点、範囲なら吹き出しの側の枠の辺の真ん中)に届く(置き場所の計算の数は使わない)。
@@ -7430,8 +7365,8 @@ const checkWriter = async (page) => {
   const wrap = await page.evaluate(() => {
     const art = document.querySelector("main article")
     const st = (e) => (e ? `${getComputedStyle(e).textWrap ?? getComputedStyle(e).textWrapStyle}|${getComputedStyle(e).wordBreak}` : "なし")
-    const task = [...art.querySelectorAll("li label span")].find((e) => e.textContent.includes("エラー率が 1% を超えないか見る"))
-    const cell = [...art.querySelectorAll("td")].find((e) => e.textContent.trim() === "様子を見て、翌朝に調べる")
+    const task = [...art.querySelectorAll("li label span")].find((e) => e.textContent.includes("30 分間エラー率を見る"))
+    const cell = [...art.querySelectorAll("td")].find((e) => e.textContent.trim() === "保存の費用が増える")
     const para = [...art.querySelectorAll("p")].find((e) => e.textContent.length > 120)
     return { task: st(task), cell: st(cell), para: st(para) }
   })
@@ -8660,8 +8595,8 @@ const checkLandingSaga = async (page, fail) => {
 
 /**
  * 入れ子のブロックと本文の列の操作(小さな文書を書き出して開く)。
- * - 比較・レビューへの対応の中の文の見出しは目次の項目ではない: 目次の項目と本文の送り先の印(data-heading)が、数・並び・id で1つずつ対応する
- * - 同じカード・前提は、対応の中に書いても文書の中で1回だけ描く(対応の中で先に描いたカードは、後の節ではチップ)
+ * - 比較の中の文の見出しは目次の項目ではない: 目次の項目と本文の送り先の印(data-heading)が、数・並び・id で1つずつ対応する
+ * - 同じカード・前提は、比較の中に書いても文書の中で1回だけ描く(比較の中で先に描いたカードは、後の節ではチップ)
  * - 大きく見る画面・添付の図のモーダルは、開いたときから中身がある(空の画面を挟まない)
  * - 本文の列の取っ手: キーで幅を変え・Enter で既定の幅に戻し、ドラッグが取り消されても終わる(残った幅を保存し、その後の指の動きで幅を変えない)
  * - 窓の幅が 768px をまたいで変わり、スクロールする箱が <main> とページで入れ替わっても、読んでいた段落を画面の真ん中に留める
@@ -8772,9 +8707,9 @@ const checkNested = async () => {
   )
   writeFileSync(
     join(src, "nested.md"),
-    `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 対応の節\n\n` +
-      "````replies\n直した | alice | src/a.ts:1\n> 見出しのある指摘\n### 対応の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
-      // 上の段の前提は、前にある対応の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
+    `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 比較の節\n\n` +
+      "````compare 前 | 後\n前の文。\n---\n### 比較の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
+      // 上の段の前提は、前にある比較の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
       `## 後の節\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
   )
   await fixtureHtml("nested.html", join(src, "nested.md"))
@@ -8786,28 +8721,28 @@ const checkNested = async () => {
   const page = await ctx.newPage()
   await page.goto(base + "nested.html")
   await page
-    .locator("main article [data-reply]")
+    .locator("main article [data-side]")
     .first()
     .waitFor({ timeout: 10000 })
-    .catch(() => fail("レビューへの対応が描かれない"))
+    .catch(() => fail("比較が描かれない"))
 
   const r = await page.evaluate(() => ({
     title: document.querySelector("header")?.innerText.includes(document.querySelector<HTMLElement>("main h1").innerText),
     hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
     ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => `#${h.id}`),
-    inner: !!document.querySelector("main article [data-reply] h4"),
+    inner: !!document.querySelector("main article [data-side] h4"),
     cards: document.querySelectorAll('main article [data-ref="D-1"]').length,
-    // 対応の中で先に描いたカードは、後の節ではチップにする
-    chips: [...document.querySelectorAll("main article [data-drawn-again]")].filter((c) => !c.closest("[data-reply]")).length,
+    // 比較の中で先に描いたカードは、後の節ではチップにする
+    chips: [...document.querySelectorAll("main article [data-drawn-again]")].filter((c) => !c.closest("[data-side]")).length,
     assumptions: document.querySelectorAll("main article [data-assumptions]").length,
-    assumptionsInReply: !!document.querySelector("main article [data-reply] [data-assumptions]"),
+    assumptionsInCompare: !!document.querySelector("main article [data-side] [data-assumptions]"),
   }))
   if (!r.title) fail("1ページの文書の題がヘッダーにない")
-  if (!r.inner) fail("レビューへの対応の中の見出しが描かれない")
+  if (!r.inner) fail("比較の中の見出しが描かれない")
   if (r.hrefs.join(" ") !== r.ids.join(" ")) fail(`目次の項目と本文の見出しの送り先が1つずつ対応しない(目次: ${r.hrefs.join(" ")} | 本文: ${r.ids.join(" ")})`)
-  if (r.cards !== 1 || !r.chips) fail(`対応の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
+  if (r.cards !== 1 || !r.chips) fail(`比較の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
   if (r.assumptions !== 1) fail(`前提が ${r.assumptions} か所に描かれる(上の段の置き場所の1か所だけ)`)
-  if (r.assumptionsInReply) fail("前提が、上の段の置き場所ではなく、前にあるレビューへの対応の中に描かれる(上の段の前提が消える)")
+  if (r.assumptionsInCompare) fail("前提が、上の段の置き場所ではなく、前にある比較の中に描かれる(上の段の前提が消える)")
   {
     const p = await ctx.newPage()
     await p.goto(base + "compare-only.html")
@@ -9115,8 +9050,7 @@ async function checkGuide() {
     await main.evaluate((el) => (el.scrollTop = 600))
     await search.fill("手順図")
     await page.locator('main a[href="?part=flow"]').click()
-    await page.getByRole("button", { name: "手順図を選ぶ" }).click()
-    await page.getByRole("menuitem", { name: "分岐", exact: true }).click()
+    await main.locator('[data-example="分岐"]').scrollIntoViewIfNeeded()
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     await page.goBack()
     if ((await search.inputValue()) !== "手順図") failures.push("[部品ガイド] 戻ると検索語が消える")
@@ -9124,7 +9058,7 @@ async function checkGuide() {
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 600)))) failures.push("[部品ガイド] 検索を閉じると一覧の位置が変わる")
     // 開いている見本を検索から選んだ場合も、戻る先は直前の検索結果。
     await page.goForward()
-    await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
+    await main.locator('[data-example="分岐"]').waitFor()
     await page.setViewportSize({ width: 390, height: 520 })
     // 余白・フォントで変わるスクロール範囲に収まる位置から検索する。
     const reading = await main.evaluate((el) => {
@@ -9134,7 +9068,7 @@ async function checkGuide() {
     if (!reading) failures.push("[部品ガイド] 読み位置を検証できない")
     await search.fill("flow")
     await search.press("Enter")
-    await page.getByRole("button", { name: "手順図を選ぶ" }).waitFor()
+    await main.locator('[data-example="分岐"]').waitFor()
     await page.goBack()
     await page.locator('main a[href="?part=flow"]').waitFor()
     if ((await search.inputValue()) !== "flow") failures.push("[部品ガイド] 同じ部品を選ぶと検索結果に戻れない")
@@ -9142,7 +9076,7 @@ async function checkGuide() {
     if (!(await until(() => main.evaluate((el, pos) => el.scrollTop === pos, reading)))) failures.push("[部品ガイド] 元の見本の位置を復元できない")
     await page.goForward()
     if (!(await until(() => main.evaluate((el) => el.scrollTop === 0)))) failures.push("[部品ガイド] 同じ見本の履歴で位置を混同している")
-    await search.fill("操作デモ")
+    await search.fill("React・Vue")
     await main.locator('a[href="?part=live"]').click()
     const run = main.getByRole("button", { name: "実行", exact: true })
     await run.first().waitFor()
@@ -9161,7 +9095,8 @@ async function checkGuide() {
     await main.getByRole("link", { name: "注記の書き方" }).waitFor()
     const targets = await main.locator("a").evaluateAll((links) => links.map((link) => link.search + link.hash))
     if (!targets.includes("?part=callout") || !targets.includes("?doc=catalog#E-1")) failures.push("[部品ガイド] 文中リンクを別タブで開くと参照先に着かない")
-    await page.goto(new URL("?part=flow#F-8", page.url()).href)
+    if (!(await page.locator('head meta[property="og:image"]').count())) failures.push("[部品ガイド] 共有用の画像が指定されていない")
+    await page.goto(new URL("?part=flow&example=分岐", page.url()).href)
     await page.locator('main [data-ref="F-8"]').first().waitFor()
     // 開閉後の最終位置だけでは、前の幅で中央を計算して一瞬逆に動く不具合を見逃す。
     await page.setViewportSize({ width: 1360, height: 880 })

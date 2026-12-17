@@ -208,8 +208,6 @@ function scan(spec: Spec, list: DocBlock[], out: ProseFigure[], heading: string)
   list.forEach((b, i) => {
     if (b.type === "compare") return b.parts.forEach((p) => scan(spec, p, out, heading))
     if (b.type === "select") return b.items.forEach((x) => scan(spec, x.parts, out, heading))
-    // レビューへの対応は、指摘の引用(quote)を書き手が直せないので、対応の文(parts)だけを見る
-    if (b.type === "replies") return b.items.forEach((x) => scan(spec, x.parts, out, heading))
     if (b.type !== "md") return
     const us = units(b.text, b.line)
     us.forEach((u, k) => {
@@ -286,7 +284,6 @@ export function longCells(byPage: DocBlock[][]): LongCell[] {
     list.forEach((b) => {
       if (b.type === "compare") return b.parts.forEach(scan)
       if (b.type === "select") return b.items.forEach((x) => scan(x.parts))
-      if (b.type === "replies") return b.items.forEach((x) => scan(x.parts))
       if (b.type !== "md") return
       let head: string[] | undefined
       b.text.split("\n").forEach((raw, k) => {

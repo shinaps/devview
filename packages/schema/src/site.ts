@@ -47,7 +47,6 @@ export const layout = z.strictObject({
   repository: https.refine((value) => URL.parse(value)?.hostname === "github.com", "GitHub の URL を指定してください").optional(),
   pages: z.array(page).default([]),
   items: z.array(item).default([]),
-  aliases: z.array(z.strictObject({ from: text, variant: text.optional(), part: key, example: text })).optional(),
 })
 export type Layout = z.infer<typeof layout>
 export type Guide = Layout & { title: string }
@@ -100,6 +99,5 @@ export function parseSite(raw: unknown, documents?: Map<string, string>, title =
     }
   }
   for (const x of items) if (x.related) checkLink(x.related)
-  for (const a of guide.aliases ?? []) if (routes.has(a.from) || !routes.has(a.part)) throw Error("転送元と転送先を確認してください: " + a.from)
   return guide
 }

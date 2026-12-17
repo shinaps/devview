@@ -130,8 +130,7 @@ export async function checkFieldTables({ failures }, page) {
 }
 
 /**
- * API の項目とテーブルの列は罫線の表: 列を並べる幅では、行の間に横線、列の間に縦線(どの行でも同じ位置に1本に通る)。
- * API は受け取る・返す・エラーをカードの端まで広げた1つの表に載せ、区切りごとに地の色の帯の行から始める(左の列の見出しが行の間に浮かないように)
+ * 仕様の列は各行で揃い、リクエスト・応答の例があるときも表と重ならない。
  */
 export async function checkRuledTables({ failures }, page) {
   const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
@@ -147,14 +146,14 @@ export async function checkRuledTables({ failures }, page) {
       if (api && tables.length !== 1) out.push(`${id}: 項目の表が ${tables.length} 個に分かれる(受け取る・返す・エラーを1つの表に載せる)`)
       const t = tables[0]
       if (api) {
-        const cr = c.getBoundingClientRect()
         const tr = t.getBoundingClientRect()
-        if (tr.left - cr.left > 2 || cr.right - tr.right > 2)
-          out.push(`${id}: 項目の表がカードの端まで広がらない(左 ${Math.round(tr.left - cr.left)}px・右 ${Math.round(cr.right - tr.right)}px)`)
+        for (const code of c.querySelectorAll("[data-code]")) {
+          const rect = code.getBoundingClientRect()
+          if (rect.left < tr.right - 1 && rect.top < tr.bottom - 1 && rect.bottom > tr.top + 1) out.push(id + ": JSON 例が仕様と重なる")
+        }
         for (const b of t.querySelectorAll("tbody")) {
           const head = b.querySelector("tr")
           if (!head?.matches("[data-section]")) out.push(`${id}: 区切りが帯の行から始まらない(${b.textContent.slice(0, 20)})`)
-          else if (getComputedStyle(head.querySelector("td")).backgroundColor === "rgba(0, 0, 0, 0)") out.push(`${id}: 区切りの帯の行に地の色がない(${head.textContent})`)
         }
       }
       if (t.matches("[data-stacked]") || getComputedStyle(t.querySelector("tbody")).display !== "grid") continue
@@ -165,20 +164,24 @@ export async function checkRuledTables({ failures }, page) {
       const lefts = new Map()
       for (const row of rows) {
         const tds = [...row.querySelectorAll(":scope > td")]
+        if (!api && tds[2]) {
+          const tags = [...tds[2].querySelectorAll("[data-key],[data-key-link]")]
+          if (tags.some((x) => Math.abs(x.getBoundingClientRect().top - tags[0].getBoundingClientRect().top) > 3)) out.push(id + ": キーが複数行になっている")
+        }
         tds.forEach((td, i) => {
           if (!i) return
-          if (parseFloat(getComputedStyle(td).borderLeftWidth) < 1) out.push(`${id}: 列の間に縦線がない(${i + 1} 列目 ${row.textContent.slice(0, 20)})`)
+          if (!api && parseFloat(getComputedStyle(td).borderLeftWidth) < 1) out.push(`${id}: 列の間に縦線がない(${i + 1} 列目 ${row.textContent.slice(0, 20)})`)
           ;(lefts.get(i) ?? lefts.set(i, new Set()).get(i)).add(Math.round(td.getBoundingClientRect().left))
         })
         if (row !== all.at(-1) && tds.some((td) => parseFloat(getComputedStyle(td).borderBottomWidth) < 1)) out.push(`${id}: 行の間に横線がない(${row.textContent.slice(0, 20)})`)
       }
-      for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の縦線が行ごとにずれる(${[...xs].join(", ")})`)
+      for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の位置が行ごとにずれる(${[...xs].join(", ")})`)
     }
     return { out, ruled, apiRuled, api: cards.filter((c) => (c as HTMLElement).dataset.ref.startsWith("E-")).length }
   })
   if (!r.api) fail("項目の表のある API のカードがない(罫線を確かめられない)")
-  if (!r.apiRuled) fail("列を並べた API の項目の表がない(縦線を確かめられない)")
-  if (!r.ruled) fail("列を並べた項目・列の表がない(縦線を確かめられない)")
+  if (!r.apiRuled) fail("列を並べた API の項目の表がない(列位置を確かめられない)")
+  if (!r.ruled) fail("列を並べた項目・列の表がない(列位置を確かめられない)")
   for (const m of [...new Set(r.out)]) fail(m)
 }
 
@@ -227,7 +230,7 @@ export async function checkErrorRows({ failures }, page) {
     for (const c of cards) {
       const errs = [...c.querySelectorAll("[data-error]")]
       rows += errs.length
-      const lefts = (sel) => new Set([...c.querySelectorAll(sel)].map((x) => Math.round(x.getBoundingClientRect().left)))
+      const lefts = (sel) => new Set([...c.querySelectorAll(sel)].filter((x) => x.getClientRects().length).map((x) => Math.round(x.getBoundingClientRect().left)))
       for (const i of [1, 3])
         if (errs.length && lefts(`[data-fields] tr > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1)
           out.push(`${(c as HTMLElement).dataset.ref}: エラーの行の${i === 1 ? "名前" : "説明"}の列が項目の表とそろわない`)

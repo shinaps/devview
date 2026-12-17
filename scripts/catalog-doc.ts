@@ -42,12 +42,6 @@ export const groupsOf = (xs: Expression[]) => [...new Set(xs.map((x) => x.group)
 const FENCE = /^(`{3,})\s*(\S*)/
 const HEADING = /^#{2,3}\s+(.+)$/
 
-/**
- * 表現ではなく、いくつかの表現を組み合わせた文書の例の節(「## 例: 運用手順」)。名前の表には載せず、書き出しの最後に見出しのまま並べる
- * (表に載せると、利用者が頼める表現の名前のように読めるため)
- */
-const EXAMPLE = /^例: /
-
 /** parts.md を見出しごとに分け、描かれ方(と部品になる囲み)を集める。中身のない見出し(「文章」などの書き手向けのまとまり)は外す */
 function sections(md: string): { title: string; body: string }[] {
   const lines = md.split("\n")
@@ -100,11 +94,11 @@ function sections(md: string): { title: string; body: string }[] {
 }
 
 /**
- * parts.md を項目に分け、名前の表の順に並べる。項目は、描かれ方が1つでもある見出しのうち、文書の例の節でないもの。
+ * parts.md を項目に分け、名前の表の順に並べる。項目は、描かれ方が1つでもある見出し。
  * 名前の表にない項目・項目のない名前は、目次から辿れない・飛べない名前になるのでエラーにする
  */
 export function catalogItems(md: string): GuideItem[] {
-  const items = sections(md).filter((d) => !EXAMPLE.test(d.title))
+  const items = sections(md)
   const names = expressions(md)
   const unnamed = items.filter((d) => !names.some((x) => x.name === d.title)).map((d) => d.title)
   const missing = names.filter((x) => !items.some((d) => d.title === x.name)).map((x) => x.name)
@@ -117,7 +111,17 @@ export function catalogItems(md: string): GuideItem[] {
         .filter(Boolean)
         .join(" / "),
     )
-  return names.map((x) => ({ ...x, body: items.find((d) => d.title === x.name)!.body }))
+  return names.map((x) => {
+    const body = items.find((d) => d.title === x.name)!.body
+    if (x.key !== "deck") return { ...x, body }
+    // 同じ原稿を使い、発表は1枚ずつ、配布は一覧から独立して試せるようにする。
+    const talk = body.replace(/^(`+deck )/, "$1発表用　").replace(/^(?:detail .*|overview)\n/gm, "")
+    const handout = body
+      .replace(/^(`+deck )/, "$1配布用　")
+      .replace(/^overview$/m, "handout\noverview")
+      .replace(/^notes .*\n/gm, "")
+    return { ...x, body: talk + "\n\n" + handout }
+  })
 }
 
 /**
@@ -140,7 +144,6 @@ export const headHref = (x: Pick<Expression, "key">) => `#${x.key.toUpperCase()}
 /**
  * 書き出す文書。頭に伝えたいことごとのキーと名前の一覧(押すとその節へ移る)、続けてまとめごとの見出しの下に、キー・名前と向くこと・描かれ方を並べる。
  * 描かれ方の中の節へのリンク(parts.md の見出しの名前を指す [文](#注記))は、書き出しの見出しへ付け替える。
- * 文章の書き方は表の最後のまとめなので、表現の最後に並び、その後ろに文書の例の節が続く
  */
 export function catalogDoc(md: string): string {
   const items = catalogItems(md)
@@ -158,13 +161,9 @@ export function catalogDoc(md: string): string {
         )
         .join("\n"),
   ]
-  const examples = sections(md).filter((d) => EXAMPLE.test(d.title))
   return (
-    [
-      ...toc,
-      ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])]),
-      ...examples.flatMap((d) => [`## ${d.title}`, relink(d.body)]),
-    ].join("\n\n") + "\n"
+    [...toc, ...groups.flatMap((g) => [`## ${g}`, ...items.filter((x) => x.group === g).flatMap((x) => [`### ${itemHeading(x)}`, itemLead(x), relink(x.body)])])].join("\n\n") +
+    "\n"
   )
 }
 

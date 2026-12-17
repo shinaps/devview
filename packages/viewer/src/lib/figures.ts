@@ -175,9 +175,6 @@ export function figureParts(model: Model, choose: ReadonlyMap<number, number> = 
       case "compare":
         part(model, "compare", pick, item)
         return compareOrder(b.parts).forEach(nested)
-      case "replies":
-        part(model, "replies", pick, item)
-        return b.items.forEach((x) => [...x.quote, ...x.parts].forEach(nested))
       case "list": {
         const { groups, stories } = planOf(b)
         const ids = groups[0]?.ids ?? []

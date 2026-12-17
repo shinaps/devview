@@ -103,7 +103,7 @@ function Preview(props: Props) {
   return (
     <div data-capture-live="" className="mb-5 rounded-lg border border-line bg-panel">
       <div className="flex flex-wrap items-center gap-1 px-3 py-2 text-sm">
-        <strong className="mr-auto">{props.label} 操作デモ</strong>
+        <strong className="mr-auto">{props.label}</strong>
         <span className="contents" data-capture-hide="">
           <Button variant="ghost" size="sm" aria-expanded={source} onClick={() => show(!source)}>
             {source ? "閉じる" : "コード"}

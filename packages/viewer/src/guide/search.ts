@@ -1,4 +1,3 @@
-import { movedExample } from "./links"
 import { parseDoc, type Guide, type GuideItem, type GuidePage } from "@shinaps/devview-schema"
 import { searchText } from "../lib/searchText"
 
@@ -36,7 +35,7 @@ function examplesOf(entry: GuideItem | GuidePage): { name: string; text: string;
 }
 
 // 本文の正規化はガイドを開いたときに一度だけ行う。
-export function guideSearch(guide: Pick<Guide, "pages" | "items" | "aliases">) {
+export function guideSearch(guide: Pick<Guide, "pages" | "items">) {
   const index = [...guide.items, ...guide.pages].map((entry) => {
     const title = "name" in entry ? entry.name : entry.title
     const detail =
@@ -72,7 +71,7 @@ export function guideSearch(guide: Pick<Guide, "pages" | "items" | "aliases">) {
     const words = [...new Set(term.split(/\s+/))]
     const phrase = words.join(" ")
     // Enter は先頭の結果を開く。本文中の言及より部品名・レシピ名と識別子を優先し、同順位では掲載順を保つ。
-    const results = index
+    return index
       .filter(({ text }) => words.every((word) => text.includes(word)))
       .map(({ entry, match, title, key }) => {
         const exact = title === phrase || key === phrase || !!("title" in entry && entry.keywords?.some((word) => normalize(word) === phrase))
@@ -83,18 +82,13 @@ export function guideSearch(guide: Pick<Guide, "pages" | "items" | "aliases">) {
       })
       .sort((a, b) => Number(b.exact) - Number(a.exact) || b.matches - a.matches || Number(b.example) - Number(a.example) || b.prefixes - a.prefixes)
       .map(({ entry }) => entry)
-    // 旧名と見本名の組でも元の例へ案内し、本文から見つかった別の候補は残す。
-    const moved = movedExample(guide.aliases, words[0], words[1])
-    if (!moved || words.length > 2) return results
-    const destination = index.find((x) => x.entry.key === moved.part)?.match([normalize(moved.example)])
-    if (!destination || (words[1] && !destination.name.includes(words[1]))) return results
-    return [destination.hit, ...results.filter((x) => x.key !== moved.part)]
   }
 }
 
 export function previewSource(item: GuideItem) {
   // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
   const [first, second] = parseDoc(item.body)
+  if (first?.type === "select" && first.overview) return item.body.replace(/^overview\s*$/m, "")
   return first?.type === "select" && !first.presentation && first.items.length > 1 && !item.keepMenu
     ? item.body
         .split("\n")
