@@ -2,6 +2,12 @@
 
 ## 次の版
 
+- **旧版の資料を再生成する方へ**　必要な情報が不足していると通常の生成も止まります。既存の HTML はそのまま読めます。生成時の案内に従い、グラフの単位、比較の共通条件、手順ごとの説明などを補ってください。
+- [API](https://shinaps.github.io/devview/?part=api) の項目と JSON 例を一組ずつ並べました。リクエストとレスポンスには本文例、本文がない側には `requestNoBody: true` または `response.noBody: true` が必要です。イベントには受け手と `payloadExample` を指定してください。
+- [手順図](https://shinaps.github.io/devview/?part=flow) の線とラベルの位置を調整し、同じ経路を通る複数の手順を読みやすくしました。API・テーブル・ER図の変更前後の表現や、図の操作欄もそろえました。
+- [試算](https://shinaps.github.io/devview/?part=calc) は結果を先に表示し、計算式を開閉できるようにしました。テーブルの索引は列定義の下で見比べられます。
+- [部品一覧](https://shinaps.github.io/devview/?part=components) の分類を整理し、サイドバーでガイドの章と区別しました。差分は「開発」から開けます。カレンダーの見本は予定に絞りました。
+
 ## 0.82.1
 
 - [スライドの作例](https://shinaps.github.io/devview/?part=deck)にクラウド利用料の表を加えました。発表用と配布用の両方で、サーバー代を1円変えるとグラフが2つに分かれる理由と、ブラウザを使わずに検査できる範囲を説明します。
