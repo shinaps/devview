@@ -2,6 +2,8 @@
 
 ## 次の版
 
+## 0.83.0
+
 - **旧版の資料を再生成する方へ**　必要な情報が不足していると通常の生成も止まります。既存の HTML はそのまま読めます。生成時の案内に従い、グラフの単位、比較の共通条件、手順ごとの説明などを補ってください。
 - [API](https://shinaps.github.io/devview/?part=api) の項目と JSON 例を一組ずつ並べました。リクエストとレスポンスには本文例、本文がない側には `requestNoBody: true` または `response.noBody: true` が必要です。イベントには受け手と `payloadExample` を指定してください。
 - [手順図](https://shinaps.github.io/devview/?part=flow) の線とラベルの位置を調整し、同じ経路を通る複数の手順を読みやすくしました。API・テーブル・ER図の変更前後の表現や、図の操作欄もそろえました。
