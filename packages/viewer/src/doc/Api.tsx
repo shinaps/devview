@@ -14,6 +14,8 @@ import {
   CompName,
   FieldTable,
   FieldTree,
+  fieldNameWidth,
+  nullText,
   FieldType,
   ImpactOf,
   Method,
@@ -31,15 +33,13 @@ import { useSpecData } from "../lib/store"
 function Part({ head, children }: { head: ReactNode; children: ReactNode }) {
   return (
     // 見出しの列は折り返さない(「返す 201」が「返/す」「20/1」と縦に割れないように)。ふつうは 7rem に揃い、長い見出しのときだけ広がる
-    <div className="grid grid-cols-[minmax(7rem,max-content)_minmax(0,1fr)] gap-x-3 max-md:grid-cols-1 max-md:gap-y-1">
+    <div className="col-span-full grid grid-cols-[minmax(7rem,max-content)_minmax(0,1fr)] gap-x-3 max-md:grid-cols-1 max-md:gap-y-1">
       <div className="flex items-center gap-1.5 pt-px text-xs whitespace-nowrap text-muted-foreground">{head}</div>
       <div className="min-w-0">{children}</div>
     </div>
   )
 }
 
-/** NULL の書き方。テーブルの列と同じ言葉にそろえる(API とテーブルで同じ性質を別の言葉で書かない) */
-const nullText = (v: boolean | undefined) => (v ? "NULL" : "NOT NULL")
 const need = (required: boolean | undefined, optional: string) => (required ? "必須" : optional)
 
 /* 列の幅を測るときの、セルの左右の余白(px-4.5 の両側)・入れ子の1段・名前の横に並べるものどうしの間(gap-1.5)・「前 → 今」の間 */
@@ -69,8 +69,6 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
       fs.forEach((f) => {
         const b = f.before ?? {}
         const inNow = f.in ?? "body"
-        const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + GAP : 0
-        const lead = f.renamedFrom && f.renamedFrom !== f.name ? textWidth(f.renamedFrom, FONT.sm, 400, true) + rem(0.25) * 2 + textWidth("→", FONT.sm, 400) : 0
         const beside = [
           b.in && b.in !== inNow
             ? textWidth(b.in, FONT.sm, 400, true) + WAS_GAP * 2 + textWidth("→", FONT.sm, 400) + textWidth(inNow, FONT.fine, 400) + BADGE_CHROME
@@ -84,7 +82,7 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
               : 0,
           f.change ? textWidth(CHANGE_LABEL[f.change], FONT.fine, 600) + BADGE_CHROME : 0,
         ].filter(Boolean)
-        name = Math.max(name, head + lead + textWidth(f.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + GAP + w, 0))
+        name = Math.max(name, fieldNameWidth(f.name, f.renamedFrom, depth) + beside.reduce((a, w) => a + GAP + w, 0))
         const nulls = b.null !== undefined && b.null !== !!f.null
         const nul = nulls ? was(nullText(f.null), nullText(b.null), FONT.sm) : f.null ? textWidth("NULL", FONT.sm, 400, true) : 0
         type = Math.max(type, was(f.type, b.type, FONT.sm) + (nul ? GAP + nul : 0))
@@ -96,7 +94,11 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
       const label = x.status ?? x.code ?? ""
       const named = x.status && x.code ? GAP + textWidth(x.code, FONT.sm, 400, true) : 0
       name = Math.max(name, textWidth(label, FONT.sm, 400, true) + named + (x.change ? GAP + textWidth(CHANGE_LABEL[x.change], FONT.fine, 600) + BADGE_CHROME : 0))
-      walk(x.headers, 1, "省略あり")
+      walk(
+        x.headers.map((f) => ({ ...f, in: "header" as const })),
+        1,
+        "省略あり",
+      )
     }
     const track = (w: number) => w + SLACK + CELL_PAD
     return sharedTracks([track(name), track(type)])
@@ -105,44 +107,61 @@ function useFieldTracks(lists: FieldList[], errors: Endpoint["errors"] = []): Tr
   }, [lists, errors, fonts])
 }
 
-/** 表の区切りの帯の行。列をまたぐ1つのセルに、区切りの見出し(受け取る・返す 201 など)を出す */
-function Section({ head }: { head: ReactNode }) {
+// 表と例の高さは独立して変わるため、同じ通信の項目と例を一組ずつ並べる。
+const sectionTitles = { request: "リクエスト", response: "レスポンス", error: "エラー", payload: "ペイロード" }
+function ApiSection({
+  variant,
+  status,
+  noBody,
+  tracks,
+  example,
+  children,
+}: {
+  variant: keyof typeof sectionTitles
+  status?: string
+  noBody?: boolean
+  tracks: Tracks
+  example?: unknown
+  children: ReactNode
+}) {
+  const title = sectionTitles[variant]
   return (
-    <TableRow data-section>
-      <TableCell colSpan={3} className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-        {head}
-      </TableCell>
-    </TableRow>
+    <div data-api-section={variant} className="col-span-full grid grid-cols-subgrid items-start gap-3">
+      <div className="min-w-0 overflow-hidden rounded-lg border border-line text-sm [&_td]:border-x-0!">
+        <div className="flex flex-wrap items-center min-h-9 gap-2 border-b border-line bg-soft px-4.5 py-1 text-xs font-semibold">
+          {title}
+          {status && variant !== "error" && <code className="text-new">{status}</code>}
+          {noBody && <span className="ml-auto font-normal text-muted-foreground">本文なし</span>}
+        </div>
+        {children && <FieldTable tracks={tracks}>{children}</FieldTable>}
+      </div>
+      {example !== undefined && (
+        <CodeFence
+          lang="json"
+          text={JSON.stringify(example, null, 2)}
+          label={
+            <>
+              {title}例 {status && <code className={variant === "error" ? "text-err" : "text-new"}>{status}</code>}
+            </>
+          }
+        />
+      )}
+    </div>
   )
 }
 
-/**
- * 受け取る・返す項目の区切り(帯の行と、名前・型・説明の行)。入れ子の項目は木で出す。
- * 同じカードのほかの区切り(エラーなど)と1つの表に載せ、列の縦線が区切りをまたいで1本に通るようにする
- */
-function Fields({ head, fields, optional }: { head: ReactNode; fields: Field[]; optional: string }) {
+function Fields({ fields, optional }: FieldList) {
   // 必須かどうかは、ふだんは必須でないときだけ言葉を出す。前後で変わったときは、両方の言葉を並べないと何が変わったか読めない
   return (
-    <tbody data-fields>
-      <Section head={head} />
+    <>
       <FieldTree
         items={fields}
-        // 名前を変えた項目は、前の名前を取り消し線で今の名前の前に置き、1行で「source → payment_method」と読ませる(入れ子の字下げの内側に置く)
-        lead={(f) =>
-          f.renamedFrom && f.renamedFrom !== f.name ? (
-            <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
-              <del className="min-w-0 text-muted-foreground line-through decoration-muted-foreground">{breakable(f.renamedFrom)}</del>
-              <span aria-hidden="true" className="text-faint">
-                →
-              </span>
-            </span>
-          ) : null
-        }
+        previousName={(f) => f.renamedFrom}
         row={(f, name) => {
           const b = f.before ?? {}
           const inNow = f.in ?? "body"
           return (
-            <TableRow data-change={f.change}>
+            <TableRow data-fields data-change={f.change}>
               <TableCell>
                 <span className="inline-flex flex-wrap items-center gap-1.5">
                   {name}
@@ -186,7 +205,7 @@ function Fields({ head, fields, optional }: { head: ReactNode; fields: Field[]; 
           )
         }}
       />
-    </tbody>
+    </>
   )
 }
 
@@ -197,8 +216,7 @@ function Fields({ head, fields, optional }: { head: ReactNode; fields: Field[]; 
  */
 function Errors({ errors }: { errors: Endpoint["errors"] }) {
   return (
-    <tbody data-errors>
-      <Section head="エラー" />
+    <>
       {errors.map((x, i) => (
         <Fragment key={i}>
           {/* HTTP の数字がないエラー(tRPC のエラーコードなど)は、数字の代わりにエラーの名前を赤い列に出す */}
@@ -223,6 +241,7 @@ function Errors({ errors }: { errors: Endpoint["errors"] }) {
                       └
                     </span>
                     <code className="font-medium">{f.name}</code>
+                    <Tag className="ml-2">header</Tag>
                   </span>
                   {!f.required && <span className="text-xs text-faint">省略あり</span>}
                   {f.change && <Change change={f.change} />}
@@ -236,7 +255,7 @@ function Errors({ errors }: { errors: Endpoint["errors"] }) {
           ))}
         </Fragment>
       ))}
-    </tbody>
+    </>
   )
 }
 
@@ -274,11 +293,13 @@ export function EndpointCard({ e }: { e: Endpoint }) {
   )
   const tracks = useFieldTracks(lists, e.errors)
   const shared = useContext(SharedEndpoint)
-  const examples = [
-    { label: "リクエスト例", body: e.requestExample },
-    { label: "レスポンス例", status: e.response?.status, body: e.response?.example },
-    ...e.errors.map((x) => ({ label: "エラー例", status: x.status ?? x.code, body: x.example, error: true })),
-  ].filter((x) => x.body !== undefined)
+  // 例があるエラーから次の例までをまとめると、各例の先頭が必ず対応する行にそろう。
+  const errorGroups: Endpoint["errors"][] = []
+  for (const error of e.errors) {
+    const last = errorGroups.at(-1)
+    if (last && error.example === undefined) last.push(error)
+    else errorGroups.push([error])
+  }
   const tone = e.method === "GET" ? "text-code-fn" : e.method === "POST" ? "text-new" : e.method === "DELETE" ? "text-err" : "text-mod"
   return (
     <Card data-ref={e.id} className="@container/api mb-8 rounded-none border-0 border-t bg-transparent">
@@ -311,74 +332,41 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         </span>
       </CardHead>
       {e.summary && <p className="mb-4 text-base wrap-anywhere">{e.summary}</p>}
-      <div className={examples.length ? "grid gap-5 @min-[48rem]/api:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]" : "min-w-0"}>
-        <div className="min-w-0 text-sm [&_td]:border-x-0! [&_tr[data-section]>td]:bg-transparent [&_tr[data-section]>td]:font-semibold [&_tr[data-section]>td]:text-ink">
-          {e.method === "event" && (
-            <div className="grid gap-3.5 px-4.5 py-3.5">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 @min-[48rem]/api:has-[[data-code]]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        {e.method === "event" ? (
+          <>
+            <div className="col-span-full grid gap-2 pb-1 text-sm">
               <Part head="経路">
                 <EventRoute e={e} />
               </Part>
               {e.key && (
                 <Part head="順序のキー">
-                  <code data-event-key className="font-mono">
-                    {e.key}
-                  </code>
+                  <code data-event-key>{e.key}</code>
                 </Part>
               )}
             </div>
-          )}
-          {(e.request.length > 0 || (e.method === "event" && e.fields.length > 0) || e.response || e.errors.length > 0) && (
-            <FieldTable tracks={tracks} sections>
-              {e.request.length > 0 && <Fields head="リクエスト" fields={e.request} optional="任意" />}
-              {e.method === "event" && e.fields.length > 0 && <Fields head="ペイロード" fields={e.fields} optional="省略あり" />}
-              {e.response &&
-                (e.response.fields.length > 0 ? (
-                  <Fields
-                    head={
-                      <>
-                        レスポンス <code className="text-new">{e.response.status}</code>
-                      </>
-                    }
-                    fields={e.response.fields}
-                    optional="省略あり"
-                  />
-                ) : (
-                  <tbody data-fields>
-                    <Section
-                      head={
-                        <>
-                          レスポンス <code className="text-new">{e.response.status}</code>
-                          {e.response.example === undefined && <span className="ml-3 font-normal">本文なし</span>}
-                        </>
-                      }
-                    />
-                  </tbody>
-                ))}
-              {e.errors.length > 0 && <Errors errors={e.errors} />}
-            </FieldTable>
-          )}
-          {e.cache && (
-            <div className="px-4.5 py-3">
-              <Part head="キャッシュ">{e.cache}</Part>
-            </div>
-          )}
-        </div>
-        {examples.length > 0 && (
-          <div className="grid min-w-0 content-start gap-3">
-            {examples.map((x, i) => (
-              <CodeFence
-                key={i}
-                lang="json"
-                text={JSON.stringify(x.body, null, 2)}
-                label={
-                  <>
-                    {x.label} {x.status && <code className={"error" in x ? "text-err" : "text-new"}>{x.status}</code>}
-                  </>
-                }
-              />
-            ))}
-          </div>
+            <ApiSection variant="payload" tracks={tracks} example={e.payloadExample}>
+              {e.fields.length > 0 && <Fields fields={e.fields} optional="省略あり" />}
+            </ApiSection>
+          </>
+        ) : (
+          <>
+            <ApiSection variant="request" tracks={tracks} noBody={e.requestNoBody} example={e.requestExample}>
+              {e.request.length > 0 && <Fields fields={e.request} optional="任意" />}
+            </ApiSection>
+            {e.response && (
+              <ApiSection variant="response" status={e.response.status} tracks={tracks} noBody={e.response.noBody} example={e.response.example}>
+                {e.response.fields.length > 0 && <Fields fields={e.response.fields} optional="省略あり" />}
+              </ApiSection>
+            )}
+          </>
         )}
+        {errorGroups.map((errors, i) => (
+          <ApiSection key={i} variant="error" tracks={tracks} example={errors[0].example} status={errors[0].status ?? errors[0].code}>
+            <Errors errors={errors} />
+          </ApiSection>
+        ))}
+        {e.cache && <Part head="キャッシュ">{e.cache}</Part>}
       </div>
     </Card>
   )

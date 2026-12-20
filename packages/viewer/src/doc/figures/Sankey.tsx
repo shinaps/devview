@@ -1,9 +1,7 @@
-import { panelClass } from "../../components/parts"
+import { FigurePanel } from "../../components/parts"
 import { sankeyLabel, sankeyLayers, type Figure } from "@shinaps/devview-schema"
-import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
-import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion, useBoxWidth } from "../../lib/measure"
 import { color, LINE, Lines, linesWidth, NEUTRAL, pct, SERIES, Tip, TipRow, useTip, ValueTable, withUnit, wrapLabel } from "./common"
 
@@ -210,8 +208,7 @@ export function Sankey({ f }: { f: S }) {
   })
   const unit = f.unit
   return (
-    <figure data-figure="sankey" className={cn(panelClass, "px-4 pt-3 pb-2")}>
-      <FigureBar className={FIGURE_BAR} />
+    <FigurePanel data-figure="sankey" variant="chart">
       <div ref={box} className="relative" onPointerLeave={() => (hide(), setHot(null))}>
         <svg width={W} height={H} role="img" aria-label={`${f.title || "流れの量"}のサンキー`} className="block">
           {bands.map((b, i) => {
@@ -283,6 +280,6 @@ export function Sankey({ f }: { f: S }) {
         <Tip tip={tip} width={W} />
       </div>
       <ValueTable caption={`${f.title || "流れの量"}の流れ`} head={["元", "先", f.title || "量"]} rows={kept.map((l) => [shown(l.from), shown(l.to), withUnit(l.value, unit)])} />
-    </figure>
+    </FigurePanel>
   )
 }

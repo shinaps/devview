@@ -4,7 +4,7 @@ import { layoutGraph, type GLaid } from "../packages/viewer/src/lib/boxGraph.ts"
 import { provideElk } from "../packages/viewer/src/lib/elk.ts"
 import { elkOnMainThread } from "../packages/viewer/src/lib/elkMain.ts"
 import { chooseFit, crossings, landscape, landscapeRead, readCost, wideAim } from "../packages/viewer/src/lib/fit.ts"
-import { flowPlayback, labelOnly } from "../packages/viewer/src/lib/flowPlayback.ts"
+import { flowPlayback } from "../packages/viewer/src/lib/flowPlayback.ts"
 import authz from "./fixtures/authz.json"
 import untangle from "./fixtures/untangle.json"
 // ビューアは ELK を Worker で動かす(main.tsx)。テストは主スレッドで動くものを渡す
@@ -34,7 +34,6 @@ test("請求書の認可は拒否で終わり、許可の枝だけが続く。�
   const branch = flowPlayback(open)
   expect(branch.scenes.slice(-2).map((scene) => scene.map((i) => branch.nums[i]))).toEqual([["⑥a", "⑥b"], ["⑦a"]])
   expect(branch.cont.slice(-3)).toEqual([false, false, true])
-  expect(labelOnly(open, branch.scenes.at(-1)!)).toBe(false)
   const parallel = flowPlayback(resend)
   expect(parallel.scenes.map((scene) => scene.map((i) => parallel.nums[i]))).toEqual([["①"], ["②-1", "②-2"], ["③"]])
 })

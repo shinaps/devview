@@ -22,7 +22,8 @@
         { "to": "events", "label": "役割の変更を知らせる", "async": true }
       ],
       "request": [{ "name": "role", "type": "\"owner\" | \"admin\" | \"member\"", "required": true }],
-      "response": { "status": "200", "fields": [{ "name": "role", "type": "string" }] }
+      "requestExample": {"role": "member"},
+      "response": { "example": {"role": "member"}, "status": "200", "fields": [{ "name": "role", "type": "string" }] }
     }
   ],
   "data": {

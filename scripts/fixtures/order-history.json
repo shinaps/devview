@@ -35,7 +35,9 @@
         { "name": "cursor", "in": "query", "type": "string", "desc": "前の応答の next_cursor。", "change": "new" },
         { "name": "limit", "in": "query", "type": "integer", "desc": "件数。" }
       ],
+      "requestNoBody": true,
       "response": {
+        "example": {"orders": [{"id": "ord_42"}], "next_cursor": "ord_42"},
         "status": "200",
         "fields": [
           { "name": "orders", "type": "Order[]", "required": true, "fields": [{ "name": "id", "type": "integer", "required": true }] },
@@ -56,7 +58,8 @@
       "summary": "公開 API のすべて。上限を超えたら 429 を返す。",
       "change": "modified",
       "calls": [{ "from": "web", "to": "api", "label": "呼ぶ" }, { "to": "redis", "label": "トークンを取る" }],
-      "response": { "status": "200", "fields": [{ "name": "RateLimit-Remaining", "in": "header", "type": "integer", "required": true, "desc": "残り。", "change": "new" }] },
+      "requestNoBody": true,
+      "response": { "noBody": true, "status": "200", "fields": [{ "name": "RateLimit-Remaining", "in": "header", "type": "integer", "required": true, "desc": "残り。", "change": "new" }] },
       "errors": [
         {
           "status": "429",

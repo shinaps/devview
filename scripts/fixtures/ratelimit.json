@@ -212,7 +212,8 @@
         {
           "from": "client",
           "to": "gw_tokyo",
-          "label": "API キー付きで呼ぶ"
+          "label": "API キー付きで呼ぶ",
+          "say": "呼び出し元を識別して適用する上限を決めます。"
         },
         {
           "from": "gw_tokyo",
@@ -231,13 +232,15 @@
           "from": "redis_tokyo",
           "to": "gw_tokyo",
           "label": "残りと次に1つ満ちるまでの秒数",
-          "type": "return"
+          "type": "return",
+          "say": "残りの回数と再試行できる時刻を計算できます。"
         },
         {
           "from": "gw_tokyo",
           "to": "app_tokyo",
           "label": "転送する",
-          "when": "上限内なら"
+          "when": "上限内なら",
+          "say": "許可された要求だけを処理先へ渡します。"
         },
         {
           "from": "gw_tokyo",
@@ -263,7 +266,8 @@
         {
           "from": "gw_tokyo",
           "to": "redis_tokyo",
-          "label": "トークンを取る(20ms で打ち切り)"
+          "label": "トークンを取る(20ms で打ち切り)",
+          "say": "判定が遅くても後続の処理を長く待たせません。"
         },
         {
           "from": "gw_tokyo",
@@ -276,12 +280,14 @@
           "from": "gw_tokyo",
           "to": "monitor",
           "label": "縮退に入ったと知らせる",
-          "type": "async"
+          "type": "async",
+          "say": "通常の制限を使えない時間帯を運用側で把握できます。"
         },
         {
           "from": "gw_tokyo",
           "to": "app_tokyo",
-          "label": "上限内なら転送する"
+          "label": "上限内なら転送する",
+          "say": "縮退中も許可した要求だけを処理先へ渡します。"
         }
       ]
     }
@@ -320,7 +326,9 @@
           "desc": "Bearer の API キー。上限を数える単位になる。"
         }
       ],
+      "requestNoBody": true,
       "response": {
+        "noBody": true,
         "status": "200",
         "fields": [
           {
@@ -382,7 +390,9 @@
           "label": "残りを読む"
         }
       ],
+      "requestNoBody": true,
       "response": {
+        "example": {"plan": "standard", "tenant": {"rate_per_sec": 50, "burst": 100, "remaining": 84}, "key": {"rate_per_sec": 10, "burst": 20, "remaining": 12}},
         "status": "200",
         "fields": [
           {

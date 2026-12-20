@@ -77,7 +77,7 @@
 - **`label`**(何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む)
 - `type`(`call` 既定 / `return` / `async`)
 - `must`(見落とすと困る要点なら true。再生しなくても分かるよう、手順図のその手順のラベルを太字にして注意の色の地を敷く(say は指を置くと出る))
-- `say`(その手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す)
+- **`say`**(手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す)
 - `when`(分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では 5a・5b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(5a → 6a)。when のない手順に戻ると、終わっていない枝の合流)
 - `end`(その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く)
 - `timer`(時刻・時間の条件(例: `5分たったら`・`毎日 03:00`・`30秒ごと`)。その時間を待つ・その時刻に起動する手順に書く。図のラベルの番号の後ろに太字で出る(分岐の枝なら when と一緒に書ける))
@@ -95,6 +95,7 @@
 - **`component`**(API を持つコンポーネント。`event` は発行するコンポーネント)
 - `consumers[]`(`event` だけ: 受けるコンポーネント id の並び。カードに「発行 A → トピック → 受ける B・C」と出す)
 - `key`(`event` だけ: 順序や振り分けのキー(Kafka のキーなど。例: `order_id`))
+- `payloadExample`(`event` だけ: 発行するペイロードの JSON 例。必須項目を含める)
 - `fields[]`(`event` だけ: ペイロードの項目。書き方は request と同じ)
 - `summary`
 - `auth`
@@ -104,8 +105,9 @@
 - `before {method, path}`(変更(modified)の API の、変更前のメソッドとパス。変わった方だけを書く(例: `{ path: "/v1/charges" }`)。カードの見出しに、前の方を取り消し線で「POST /v1/charges → POST /v2/payments」と出す)
 - `replacedBy`
 - `request[]`
+- `requestNoBody`(リクエスト本文がないときだけ true。本文があれば requestExample を書く)
 - `requestExample`(リクエスト本文の JSON 例。実データや認証情報は入れない)
-- `response {status, example, fields}`(返すもの。`event` 以外は書く)
+- `response {status, noBody, example, fields}`(返すもの。`event` 以外は status と example を書く。本文なしなら example の代わりに noBody: true)
 - `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ)
 
 ### `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]`

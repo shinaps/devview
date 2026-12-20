@@ -231,7 +231,8 @@
           "from": "cc",
           "to": "skill",
           "label": "SKILL.md を読む",
-          "story": "US-1"
+          "story": "US-1",
+          "say": "作成前に、文書の置き場所と書き方を確認します。"
         },
         {
           "from": "cc",
@@ -251,7 +252,8 @@
           "from": "check",
           "to": "spec",
           "label": "スキーマと参照を検証",
-          "story": "US-1"
+          "story": "US-1",
+          "say": "参照先が存在し、図を描けるデータか調べます。"
         },
         {
           "from": "check",
@@ -281,7 +283,8 @@
           "from": "viewer",
           "to": "serve",
           "label": "GET /api/specs/{id}",
-          "story": "US-2"
+          "story": "US-2",
+          "say": "選んだ文書のデータと検査結果を取得します。"
         },
         {
           "from": "serve",
@@ -314,20 +317,23 @@
           "from": "cc",
           "to": "spec",
           "label": "文書を直す",
-          "story": "US-3"
+          "story": "US-3",
+          "say": "指摘のあった項目を原資料と照らして修正します。"
         },
         {
           "from": "cc",
           "to": "check",
           "label": "check を実行",
-          "story": "US-3"
+          "story": "US-3",
+          "say": "変更後も図から参照先をたどれるか確かめます。"
         },
         {
           "from": "check",
           "to": "cc",
           "label": "検証結果",
           "type": "return",
-          "story": "US-3"
+          "story": "US-3",
+          "say": "残った問題の場所を伝え、次の修正につなげます。"
         },
         {
           "from": "cc",
@@ -352,13 +358,15 @@
           "from": "cc",
           "to": "spec",
           "label": "publish <id> で読込",
-          "story": "US-4"
+          "story": "US-4",
+          "say": "共有する文書を ID で特定して読み込みます。"
         },
         {
           "from": "cc",
           "to": "viewer",
           "label": "文書を埋め込む",
-          "story": "US-4"
+          "story": "US-4",
+          "say": "単体で開けるように、表示に必要なデータを HTML に収めます。"
         },
         {
           "from": "viewer",
@@ -381,7 +389,9 @@
       "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/specs"}, {"to": "spec", "label": "一覧を読んで検証"}],
       "change": "new",
       "request": [],
+      "requestNoBody": true,
       "response": {
+        "example": {"specs": [{"id": "upload", "title": "写真を送る", "errors": 0}]},
         "status": "200",
         "fields": [
           {
@@ -432,7 +442,9 @@
           "desc": "feature.id"
         }
       ],
+      "requestNoBody": true,
       "response": {
+        "example": {"spec": {"feature": {"id": "upload", "title": "写真を送る"}}, "validation": {"ok": true, "errors": []}, "previous": null},
         "status": "200",
         "fields": [
           {
@@ -477,7 +489,8 @@
           },
           {
             "name": "previous",
-            "type": "Spec | null",
+            "type": "Spec",
+            "null": true,
             "required": false,
             "desc": "直前の版。差分の強調に使う"
           }
@@ -501,7 +514,9 @@
       "calls": [{"from": "viewer", "to": "serve", "label": "GET /api/events"}, {"to": "spec", "label": "変更を監視"}, {"from": "serve", "to": "viewer", "label": "更新を通知(SSE)", "async": true}],
       "change": "new",
       "request": [],
+      "requestNoBody": true,
       "response": {
+        "example": {"event": "spec-updated", "data": {"id": "upload", "changedIds": ["E-1"]}},
         "status": "200 text/event-stream",
         "fields": [
           {

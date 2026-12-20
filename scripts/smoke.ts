@@ -509,7 +509,7 @@ const prepareFiles = () => [
   // データの feature.title が文書の「# 題」を置き換えるときは知らせる。題の行を外しても、check の行の番号は .md の行の番号のまま
   schedule(async () => {
     writeFileSync(join(dir, "titled.json"), JSON.stringify({ feature: { id: "titled", title: "データの題" } }))
-    writeFileSync(join(dir, "titled.md"), "# 文書の題\n\n```chart waterfall\n項目 | 値\n開始 | 10\n増 | 5\n合計 | 10\n```\n")
+    writeFileSync(join(dir, "titled.md"), "# 文書の題\n\n```chart waterfall\n項目 | 値(件)\n開始 | 10\n増 | 5\n合計 | 10\n```\n")
     const out = await cli("check", join(dir, "titled.json"))
     if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
@@ -609,7 +609,7 @@ const prepareFiles = () => [
     copyFileSync(join(root, "scripts/fixtures/screenshot@2x.png"), join(repo, "doc/cell@2x.png"))
     writeFileSync(
       join(repo, "doc/good.md"),
-      "# 画面\n\n```compare 前 | 後\n![前の画面](ok@2x.png)\n---\n![後の画面](ok@2x.png)\n```\n\n| 画面 | 書き方 |\n|:---:|---|\n| ![表の画面](cell@2x.png) | `![説明](パス)` |\n",
+      "# 画面\n\n```compare 前 | 後 | 同じ操作\n![前の画面](ok@2x.png)\n---\n![後の画面](ok@2x.png)\n```\n\n| 画面 | 書き方 |\n|:---:|---|\n| ![表の画面](cell@2x.png) | `![説明](パス)` |\n",
     )
     await cli("publish", join(repo, "doc/good.md"), "-o", join(repo, "good.html"))
     const text = readFileSync(join(repo, "good.html"), "utf8")
@@ -1038,7 +1038,7 @@ if (!filter) prep().catch(() => {})
 
 // 分岐の枝の続き・終わり・合流の書き方: 同じ when の続きは同じ枝の文字で次の番号、end で終わった枝の続き・すべての枝が終わった後の手順・when のない end は check が知らせる
 {
-  const steps = (xs) => xs.map(([from, to, when, end]) => ({ from, to, label: "x", ...(when ? { when } : {}), ...(end ? { end } : {}) }))
+  const steps = (xs) => xs.map(([from, to, when, end]) => ({ from, to, label: "x", say: "結果を記録します。", ...(when ? { when } : {}), ...(end ? { end } : {}) }))
   const spec = (xs) => ({
     feature: { id: "x", title: "x" },
     components: ["a", "b", "c"].map((id) => ({ id, name: id, kind: "worker" })),
@@ -1199,9 +1199,12 @@ if (!filter) prep().catch(() => {})
   // 差分の外の行番号は、見出しの範囲(変更後か変更前)に入らないものだけを知らせる
   const lines = spec.review.focus[0].code.map((c, j) => warnAt(base, `review.focus.0.code.${j}.line`))
   if (lines.join() !== "false,true") fail(`差分の範囲の外の行番号だけを check が知らせない(${lines.join()})`)
+  const missingPayload = structuredClone(spec)
+  delete missingPayload.endpoints[ev].payloadExample
+  if (!run(missingPayload).errors.some((x) => x.path === `endpoints.${ev}.payloadExample`)) fail("イベントのペイロード例がなくても生成できる")
   const noConsumers = structuredClone(spec)
   noConsumers.endpoints[ev].consumers = []
-  if (!warnAt(run(noConsumers), `endpoints.${ev}.consumers`)) fail("受ける部品のないイベントを check が知らせない")
+  if (!run(noConsumers).errors.some((x) => x.path === `endpoints.${ev}.consumers`)) fail("受ける部品のないイベントを check が知らせない")
   const asSub = structuredClone(spec)
   const e = asSub.endpoints[ev]
   Object.assign(e, { method: "subscription", response: { status: "event", fields: e.fields }, calls: [{ to: "bus", label: "発行" }] })
@@ -1648,14 +1651,14 @@ if (!filter) prep().catch(() => {})
   if (!warn("journey", "選ぶ | 4 | 利用者\nsection 待つ\n待つ | 3").includes("どの段階(section)にも入っていません")) fail("ジャーニーの段階より前の行動を check が知らせない")
   // なくした象限図は、以前の文書が通るよう誤りにせず、振り分け表へ案内する注意にする(前後の比較の中でも)
   {
-    const gone = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n```quadrant\n横 | 工数 | 小 | 大\nA | 0.2 | 0.8\n```\n---\nb\n````" })
+    const gone = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b | 同じ入力\n```quadrant\n横 | 工数 | 小 | 大\nA | 0.2 | 0.8\n```\n---\nb\n````" })
     if (gone.errors.length || !gone.warnings.some((w) => w.message === QUADRANT_GONE))
       fail(
         `\`\`\`quadrant を check が誤りにせず振り分け表へ案内する注意にしない(誤り: ${gone.errors.map((e) => e.message).join(" / ") || "なし"}・注意: ${gone.warnings.map((e) => e.message).join(" / ") || "なし"})`,
       )
     if (!/^象限図はなくなりました。.+振り分け表.+にしてください$/.test(QUADRANT_GONE)) fail(`象限図の案内の文の形が違う(${QUADRANT_GONE})`)
   }
-  if (!warn("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
+  if (!err("gitgraph", "commit\ncommit a\nbranch dev\ncommit").includes("説明のない commit が 2 つ")) fail("ブランチ図の説明のない commit を check が知らせない")
   if (warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev"))
     fail(`説明を書いたブランチ図を check が警告する(${warn("gitgraph", "commit a\nbranch dev\ncommit b\ncheckout main\nmerge dev")})`)
   if (!warn("gantt more", "A | 2026-12-01 | 3d").includes('"more" は読めません')) fail("```gantt の後ろの書き間違いを check が知らせない")
@@ -1696,7 +1699,7 @@ if (!filter) prep().catch(() => {})
   if (!noView.errors.some((e) => e.message.includes('"V-9" が views にありません'))) fail("ジャーニーの行動に添付したない図を check が知らせない")
   // なくした部品(役割の重なる図)は、黙って捨てたりコードとして出したりせず、代わりの部品とカタログの節を案内するエラーにする
   for (const k of ["```replies", "```mindmap", "```wbs", "```treemap", "```radar", "```packet", "```kanban", "```timing"]) {
-    const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b\n" + k + "\nx\n```\n---\nb\n````" }).errors
+    const errs = validate({ feature: { id: "x", title: "x" }, doc: "````compare a | b | 同じ入力\n" + k + "\nx\n```\n---\nb\n````" }).errors
     if (!errs.some((e) => e.message === removedPart(k) && /はありません。.+「.+」の節.*で書いてください$/.test(e.message)))
       fail(`${k} を check が代わりの部品を案内するエラーにしない(${errs.map((e) => e.message).join(" / ") || "なし"})`)
   }
@@ -1820,7 +1823,7 @@ if (!filter) prep().catch(() => {})
       .map((w) => w.path)
   if (chipOnly("[[logs]] と [[I-1]]").join() !== "components.1,impacts.0") fail(`チップだけの部品と影響を、そろって知らせない(${chipOnly("[[logs]] と [[I-1]]").join() || "なし"})`)
   if (chipOnly("[[logs]]\n\n```devview web\n```\n\n```devview I-1\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
-  const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く" }] }] }
+  const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く", say: "内容を永続化します。" }] }] }
   if (chipOnly("[[logs]]\n\n```devview F-1 I-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
   // 種類の名前を1つだけ書いた囲みは一覧になるので、同じ id の要素があれば、その要素は出ないと知らせる(id を並べた囲みは構成図なので知らせない)
   const kindIds = (d) =>
@@ -2021,8 +2024,8 @@ if (!filter) prep().catch(() => {})
         { from: "a", to: "b" },
         { from: "a", to: "zz" },
       ],
-      endpoints: [{ id: "E-1", method: "GET", path: "/", component: "a", response: { status: "200" } }],
-      flows: [{ id: "F-1", title: "f", participants: ["a", "b"], steps: [{ from: "a", to: "b", label: "x" }] }],
+      endpoints: [{ id: "E-1", method: "GET", path: "/", component: "a", requestNoBody: true, response: { status: "200", noBody: true } }],
+      flows: [{ id: "F-1", title: "f", participants: ["a", "b"], steps: [{ from: "a", to: "b", label: "x", say: "結果を記録します。" }] }],
       decisions: [{ id: "D-1", title: "t", targets: ["E-1", "F-1", "b"] }],
     }
     edit(s)
@@ -2086,7 +2089,7 @@ if (!filter) prep().catch(() => {})
     safe("項目", {
       feature,
       components: [{ id: "a", name: "a", kind: "worker" }],
-      endpoints: [{ id: "E-1", method: "PUT", path: "/:id", component: "a", request, response: { status: "200" } }],
+      endpoints: [{ id: "E-1", method: "PUT", path: "/:id", component: "a", request, requestExample: { id: "42" }, response: { status: "200", noBody: true } }],
     }).errors.filter((e) => e.path.startsWith("endpoints.0.request"))
   if (
     fields([
@@ -2160,7 +2163,7 @@ if (!filter) prep().catch(() => {})
   const r = safe("行の番号", {
     feature,
     components: [{ id: "a", name: "a", kind: "worker" }],
-    flows: [{ id: "F-1", title: "f", participants: ["a"], steps: [{ from: "a", to: "a", label: "x" }] }],
+    flows: [{ id: "F-1", title: "f", participants: ["a"], steps: [{ from: "a", to: "a", label: "x", say: "結果を記録します。" }] }],
     doc,
   })
   const said = [...r.errors, ...r.warnings]
@@ -2169,7 +2172,7 @@ if (!filter) prep().catch(() => {})
     ["great", "great"],
     ["[[nope]]", "[[nope]]"],
     ["#nowhere)", '#nowhere"'],
-    ["| 時刻のない行", "時刻がありません"],
+    ["| 時刻のない行", "時刻か出来事がありません"],
     ["1 | 1 | 9", "系列"],
     ["2 | Infinity", "数として読めません"],
     ["3 | 0x10", "数として読めません"],
@@ -2795,17 +2798,7 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
             throw new Error("スペースで止まらず、最後まで再生した")
           // いまの場面の説明が、線(自分自身への手順はその部品)のそばの吹き出しに出る
           // 吹き出しは図の描き直しのあとに置かれるので、出るまで待つ(偽の時計は止めていないので、待つ間も実時間で進む)
-          // 説明のない1つだけの手順の場面は吹き出しを出さず、再生の操作の読み上げ専用の文(data-step-live)で伝える
-          // 場面の説明の吹き出しは中身に場面の番号(data-scene)を持つ(分岐の場面の見出しは「どれか1つだけが起きる」で、手順の「番号:」の形ではない)
-          const told = await until(
-            async () =>
-              (await flow.locator("[data-bubble] [data-scene]").count()) > 0 ||
-              !!(await flow
-                .locator("[data-step-live]")
-                .textContent()
-                .catch(() => "")),
-            5000,
-          )
+          const told = await until(async () => (await flow.locator("[data-bubble] [data-scene]").count()) > 0, 5000)
           // 吹き出しが出ないのは線が消えたままのときが多いので、先に線とゾーンを見て、原因に近いほうで落とす
           const gone = await flow.evaluate(() => (window.edgesWatch?.disconnect(), window.edgesGone))
           if (gone) throw new Error(`再生で場面が変わったときに、図の線がすべて消えたかゾーンが隠れた(${gone})`)
@@ -3584,8 +3577,8 @@ const checkServe = async () => {
         "```states\n待機 -> 配布中: 出す\n配布中 -> 完了: 全台に届く\n配布中 -> 待機: 切り戻す\n```\n",
         "```tree\nsrc/\n  deploy.ts ~ 切り戻しを足した\n  old.ts -\n```\n",
         "```stats\n0.4% | エラー率 | しきい値 1% | good\n```\n",
-        "```compare 変更前 | 変更後\n手で出す\n---\nCI で出す\n```\n",
-        "```chart\n時刻 | エラー率 | p95\n09:00 | 0.2 | 0.5\n09:10 | 2.1 | 0.9\n09:20 | 0.3 | 0.6\n= 1 | しきい値\n@ 09:10 | 出した\n```\n",
+        "```compare 変更前 | 変更後 | 同じ版の配布\n手で出す\n---\nCI で出す\n```\n",
+        "```chart\n時刻 | エラー率(%) | p95(秒)\n09:00 | 0.2 | 0.5\n09:10 | 2.1 | 0.9\n09:20 | 0.3 | 0.6\n= 1 | しきい値\n@ 09:10 | 出した\n```\n",
         "```trace\nPOST /photos | 0 | 420\n  DB | 15 | 380 | slow\n```\n",
       ].join("\n"),
     )
@@ -5359,19 +5352,16 @@ const checkFlowRoom = async ([file, width, height]: readonly [string, number, nu
     await player.locator("[data-progress] button").nth(k).click()
     // 止めたままの指の下に部品が来ると、その部品の説明が再生の吹き出しより先に立つので、指を図の外へ逃がす
     await page.mouse.move(0, 0)
-    // ラベルだけの場面は読み上げに切り替わる。選択した場面のどちらかの表示が必要。
     if (
       !(await until(
         async () =>
-          (await player.locator("[data-progress]").getAttribute("aria-valuenow")) === String(k + 1) &&
-          (!!(await player.locator("[data-step-live]").textContent()) || (await flow.locator(`[data-bubble] [data-scene="${k}"]`).count()) > 0),
+          (await player.locator("[data-progress]").getAttribute("aria-valuenow")) === String(k + 1) && (await flow.locator(`[data-bubble] [data-scene="${k}"]`).count()) > 0,
         1500,
       ))
     ) {
-      fail(`手順 ${k + 1} の説明も読み上げも出ない`)
+      fail(`手順 ${k + 1} の説明が出ない`)
       continue
     }
-    if (await player.locator("[data-step-live]").textContent()) continue
     // FlowSteps は位置が決まってから、操作バーの下にある吹き出しを見える所まで送る。移動前の静止を完了とみなさない。
     const bubble = `[data-bubble][data-side]:has([data-scene="${k}"])`
     let prev = ""
@@ -8080,7 +8070,7 @@ const checkCapture = async () => {
   const { components, connections, zones } = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
   const spec = { feature: { id: "capture", title: "画像" }, components, connections, zones }
   writeFileSync(join(dir, "capture.json"), JSON.stringify(spec))
-  writeFileSync(join(dir, "capture.md"), "## 構成\n\n```devview api files\n```\n\n## 時間\n\n```chart\n時刻 | 件数\n09:00 | 1\n09:10 | 3\n```\n")
+  writeFileSync(join(dir, "capture.md"), "## 構成\n\n```devview api files\n```\n\n## 時間\n\n```chart\n時刻 | 注文数(件)\n09:00 | 1\n09:10 | 3\n```\n")
   await fixtureHtml("capture.html", join(dir, "capture.json"))
   await page.goto(base + "capture.html")
   await page.locator("main article").first().waitFor({ timeout: 10000 })
@@ -8305,11 +8295,11 @@ const checkFigureList = async () => {
         { id: "api", name: "API", kind: "worker" },
         { id: "db", name: "DB", kind: "postgres" },
       ],
-      connections: [{ from: "api", to: "db", label: "書く" }],
+      connections: [{ from: "api", to: "db", label: "書く", say: "内容を永続化します。" }],
       views: [{ id: "V-1", title: "段階の図", ids: ["api", "db"] }],
     }),
   )
-  writeFileSync(view.replace(/\.json$/, ".md"), "## 段階\n\n```devview V-1\n```\n\n## 後の図\n\n```chart\n時刻 | 件数\n09:00 | 1\n09:10 | 3\n```\n")
+  writeFileSync(view.replace(/\.json$/, ".md"), "## 段階\n\n```devview V-1\n```\n\n## 後の図\n\n```chart\n時刻 | 注文数(件)\n09:00 | 1\n09:10 | 3\n```\n")
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" })
   try {
     const page = await ctx.newPage()
@@ -8708,14 +8698,14 @@ const checkNested = async () => {
   writeFileSync(
     join(src, "nested.md"),
     `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 比較の節\n\n` +
-      "````compare 前 | 後\n前の文。\n---\n### 比較の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
+      "````compare 前 | 後 | 同じ操作\n前の文。\n---\n### 比較の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
       // 上の段の前提は、前にある比較の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
       `## 後の節\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
   )
   await fixtureHtml("nested.html", join(src, "nested.md"))
   // 前後の比較の中にだけ前提を置いた文書(上の段に置き場所がないので、終わりの前提の節に1回だけ出る)
   writeFileSync(join(src, "compare-only.json"), JSON.stringify({ feature: { id: "compare-only", title: "比較の中の前提" }, assumptions: ["前提の文"] }))
-  writeFileSync(join(src, "compare-only.md"), "# 比較の中の前提\n\n````compare 前 | 後\n前の文。\n```devview assumptions\n```\n---\n後の文。\n````\n")
+  writeFileSync(join(src, "compare-only.md"), "# 比較の中の前提\n\n````compare 前 | 後 | 同じ操作\n前の文。\n```devview assumptions\n```\n---\n後の文。\n````\n")
   await fixtureHtml("compare-only.html", join(src, "compare-only.md"))
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -9101,6 +9091,17 @@ async function checkGuide() {
     // 開閉後の最終位置だけでは、前の幅で中央を計算して一瞬逆に動く不具合を見逃す。
     await page.setViewportSize({ width: 1360, height: 880 })
     await main.locator("[data-thumb-scale]").first().waitFor()
+    const sidebar = page.getByRole("navigation", { name: "ガイド", exact: true })
+    const gallery = sidebar.getByRole("heading", { name: "部品一覧", level: 2 })
+    const activePart = sidebar.locator('[aria-current="page"]')
+    if (
+      !(await gallery.count()) ||
+      !(await activePart.evaluate((link) => {
+        const group = link.closest("section")
+        return group?.querySelector("h3") && group.parentElement?.closest("section")?.querySelector("h2 a")?.textContent === "部品一覧"
+      }))
+    )
+      failures.push("[部品ガイド] 開いている部品が部品一覧の分類に入っていない")
     const centered = await page.getByRole("button", { name: "サイドバーを閉じる" }).evaluate(async (button) => {
       const layer = document.querySelector("main [data-thumb-scale]")!
       button.click()

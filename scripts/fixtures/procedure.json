@@ -19,7 +19,8 @@
       "summary": "経費を1件登録する。",
       "auth": "ログイン",
       "request": [{ "name": "amount", "type": "number", "required": true, "desc": "金額(円)" }],
-      "response": { "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録した経費の ID" }] },
+      "requestExample": {"amount": 1800},
+      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録した経費の ID" }] },
       "errors": [
         { "code": "UNAUTHORIZED", "desc": "ログインしていない" },
         { "code": "BAD_REQUEST", "desc": "金額が 0 以下" }
@@ -31,7 +32,8 @@
       "path": "expense.onCreated",
       "component": "api",
       "summary": "登録された経費を受け取り続ける。",
-      "response": { "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録された経費の ID" }] }
+      "requestNoBody": true,
+      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録された経費の ID" }] }
     },
     {
       "id": "E-3",
@@ -39,7 +41,8 @@
       "path": "/health",
       "component": "api",
       "summary": "動いているかを返す。",
-      "response": { "status": "200" },
+      "requestNoBody": true,
+      "response": { "noBody": true, "status": "200" },
       "errors": [{ "status": "503", "code": "UNAVAILABLE", "desc": "DB につながらない" }]
     }
   ],

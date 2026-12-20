@@ -196,7 +196,8 @@
     {
      "from": "web",
      "to": "ordersvc",
-     "label": "POST /orders で注文を送る"
+     "label": "POST /orders で注文を送る",
+      "say": "商品と個数を渡して在庫の確保を始めます。"
     },
     {
      "from": "ordersvc",
@@ -259,7 +260,9 @@
      "desc": "商品 ID と数量。"
     }
    ],
+   "requestExample": {"items": [{"sku": "book", "quantity": 1}]},
    "response": {
+    "example": {"order_id": "ord_42", "status": "PENDING"},
     "status": "202",
     "fields": [
      {
@@ -305,6 +308,7 @@
    "consumers": [
     "inventory"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000001", "order_id": "ord_42", "occurred_at": "2026-12-08T09:00:00Z", "items": [{"id": "sku_1", "quantity": 1}], "amount": 1800},
    "fields": [
     {
      "name": "event_id",
@@ -347,6 +351,7 @@
    "consumers": [
     "payment"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000002", "order_id": "ord_42", "reservation_id": "res_42", "expires_at": "2026-12-08T09:15:00Z"},
    "fields": [
     {
      "name": "event_id",
@@ -382,6 +387,7 @@
    "consumers": [
     "ordersvc"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000003", "order_id": "ord_42", "missing_items": ["sku_1"]},
    "fields": [
     {
      "name": "event_id",
@@ -412,6 +418,7 @@
    "consumers": [
     "shipping"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000004", "order_id": "ord_42", "charge_id": "ch_42"},
    "fields": [
     {
      "name": "event_id",
@@ -442,6 +449,7 @@
    "consumers": [
     "inventory"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000005", "order_id": "ord_42", "reason": "declined"},
    "fields": [
     {
      "name": "event_id",
@@ -472,6 +480,7 @@
    "consumers": [
     "ordersvc"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000006", "order_id": "ord_42", "reservation_id": "res_42"},
    "fields": [
     {
      "name": "event_id",
@@ -501,6 +510,7 @@
    "consumers": [
     "ordersvc"
    ],
+   "payloadExample": {"event_id": "019b2345-1234-7456-8312-000000000007", "order_id": "ord_42", "ship_by": "2026-12-09"},
    "fields": [
     {
      "name": "event_id",
@@ -540,7 +550,9 @@
      "label": "注文を読む"
     }
    ],
+   "requestNoBody": true,
    "response": {
+    "example": {"status": "PENDING"},
     "status": "200",
     "fields": [
      {

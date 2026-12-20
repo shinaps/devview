@@ -43,3 +43,11 @@ export const maskInlineCode = (text: string) => text.replace(INLINE_CODE, (c) =>
 
 /** [[ ]] で囲まずに書いた「英大文字-数字」の ID(Q-1・V-2 など)。英数字や - に続く所(COVID-19a・X-1-2)は ID にしない */
 export const BARE_ID = /(?<![\w-])([A-Z]+-\d+)(?![\w-])/g
+
+/** 見込みは単位の前後どちらにも付くので、単位を読む前に外す。 */
+export const SERIES_FORECAST = /\s*[(（]見込み[)）]/
+export const seriesPlain = (s: string) => s.replace(SERIES_FORECAST, "").trim()
+export function hasSeriesUnit(name: string) {
+  const plain = seriesPlain(name)
+  return !!SERIES_UNIT.exec(plain)?.[1].trim() && !!plain.replace(SERIES_UNIT, "").trim()
+}

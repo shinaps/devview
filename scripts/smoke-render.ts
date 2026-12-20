@@ -7,7 +7,7 @@ export async function checkRender() {
   const chart: Panel = {
     type: "chart",
     data: {
-      series: ["件数"],
+      series: ["注文数(件)"],
       rows: [
         { at: "月", values: [5] },
         { at: "火", values: [8] },
@@ -16,11 +16,12 @@ export async function checkRender() {
   }
   const trace: Panel = { type: "trace", data: [{ name: "集計", start: 0, ms: 150, color: "teal" }] }
   try {
+    await assert.rejects(batch.render({ type: "chart", data: { ...chart.data, series: ["注文数"] } }), /単位/)
     await assert.rejects(
       batch.render({
         type: "chart",
         data: {
-          series: ["件数"],
+          series: ["注文数(件)"],
           rows: [
             { at: "月", values: [NaN] },
             { at: "火", values: [8] },

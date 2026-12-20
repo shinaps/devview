@@ -169,15 +169,21 @@ export function Calendar({ data, mode, focus, change }: { data: CalendarData; mo
                       className={cn(
                         "flex min-w-0 flex-col items-center gap-1 border-line py-1.5 text-xs tabular-nums enabled:cursor-pointer enabled:hover:bg-accent disabled:text-muted-foreground/50 focus-visible:z-10",
                         i && "border-l",
-                        heat ? "min-h-14 justify-center" : "min-h-12 @2xl:min-h-20 @2xl:items-start @2xl:px-2",
+                        heat ? "min-h-16 justify-between @2xl:items-start @2xl:px-2" : "min-h-12 @2xl:min-h-20 @2xl:items-start @2xl:px-2",
                         active && "bg-accent/50",
                       )}
                     >
-                      <span className={cn("inline-flex h-6 w-full max-w-6 items-center justify-center rounded-full", active && "bg-foreground text-background")}>
+                      <span
+                        className={cn(
+                          "inline-flex h-6 w-full max-w-6 items-center justify-center rounded-full",
+                          heat && !active && "text-muted-foreground",
+                          active && "bg-foreground text-background",
+                        )}
+                      >
                         {dayLabel(day)}
                       </span>
                       {heat ? (
-                        <span className="max-w-full font-medium [overflow-wrap:anywhere]">{amountText}</span>
+                        <span className="max-w-full font-semibold [overflow-wrap:anywhere] @2xl:self-end @2xl:text-sm">{amountText}</span>
                       ) : (
                         <span className="flex flex-wrap justify-center gap-0.5 @2xl:hidden">
                           {entries.map((e, j) => (
@@ -213,7 +219,7 @@ export function Calendar({ data, mode, focus, change }: { data: CalendarData; mo
             {selected.length ? <Agenda events={selected} /> : <span className="text-muted-foreground">{unit ? "記録なし" : "予定なし"}</span>}
             {heat && peak > 0 && (
               <span className="ml-auto text-xs text-muted-foreground">
-                月内最大 {peak}
+                {unit ? "月内最大" : "1日の予定数　月内最大"} {peak}
                 {unit || "件"}
               </span>
             )}

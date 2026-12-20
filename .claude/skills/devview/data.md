@@ -40,7 +40,8 @@
 
 ### イベント
 
-- サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は、`endpoints` に `method: "event"` で書く。`path` にトピック、`component` に発行するサービス、`consumers` に受けるサービス、`key` に順序のキー、`fields` にペイロード。カードは「発行 注文サービス → order.created → 受ける 在庫・決済」と読める。`subscription` は購読する API の書き方で、イベントに使うと発行する側が購読しているように読める(check が知らせる)。
+- API は送信と応答の本文例を `requestExample` と `response.example` に書く。実データを避け、定義した必須項目を含む架空の例にする。本文のない側だけ `requestNoBody: true` または `response.noBody: true` とする。例えば本文のない取得と応答なら `"requestNoBody": true, "response": { "status": "204", "noBody": true }`。JSON の null は本文に数える。イベントは送信・応答の組を使わず、受け手を必ず書く。
+- サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は、`endpoints` に `method: "event"` で書く。`path` にトピック、`component` に発行するサービス、`consumers` に受けるサービス、`key` に順序のキー、`payloadExample` に実際に送る JSON の架空の例、`fields` にペイロード。`subscription` は購読する API の書き方で、イベントに使うと発行する側が購読しているように読める(check が知らせる)。
 
 ### 項目と列
 
@@ -52,7 +53,7 @@
 ### ストーリーと手順図
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
-- 目的は本文、受け入れ条件はチェックリスト。既存のストーリーを参照するときは `story` を使う。再生すると図の線のそばに `say` が吹き出しで出るので、流れを人に説明したい手順図では、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。コンポーネントの中の処理は `from` と `to` に同じコンポーネントを書く(箱の自分への矢印で描く)。
+- 目的は本文、受け入れ条件はチェックリスト。既存のストーリーを参照するときは `story` を使う。再生すると図の線のそばに `say` が吹き出しで出るので、戻りや分岐も含む全手順で、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。コンポーネントの中の処理は `from` と `to` に同じコンポーネントを書く(箱の自分への矢印で描く)。
   データの JSON を作らない文書でも、`` ```devview `` の囲みに `{ "components": [...], "flows": [...] }` を書けば同じ手順図になるので、処理の流れを状態遷移図で代用しない。
 
 ### 段階に添付する図
@@ -74,8 +75,8 @@
   ],
   "connections": [{ "from": "web", "to": "server", "label": "API呼出" }, { "from": "web", "to": "photos", "label": "PUT" }],
   "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "server", "photos"], "steps": [
-    { "from": "web", "to": "server", "label": "URL発行" },
-    { "from": "server", "to": "web", "label": "URL", "type": "return" },
+    { "from": "web", "to": "server", "label": "URL発行", "say": "送信先を決めるために署名付き URL を依頼します。" },
+    { "from": "server", "to": "web", "label": "URL", "say": "画面が保存先に直接送れるよう、署名した URL を返します。", "type": "return" },
     { "from": "web", "to": "photos", "label": "PUT", "must": true, "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
   ] }],
   "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "server", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない",

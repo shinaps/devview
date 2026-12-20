@@ -334,9 +334,11 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
       const unit = parseUnit(vals[0]!.unit === "%" ? "%" : vals[0]!.unit)
       const src = cells[1] && (CALC_SOURCES as readonly string[]).includes(cells[1]) ? (cells[1] as CalcSource) : undefined
       const note = (src ? cells.slice(2) : cells.slice(1)).filter(Boolean).join(" ")
-      if (!unit.text) issues.push({ line: k, message: `前提「${name}」の値に単位がありません。数のあとに単位を書いてください(数だけの比なら「2倍」、件数なら「1件」のように)` })
+      if (!unit.text)
+        issues.push({ line: k, error: true, message: `前提「${name}」の値に単位がありません。数のあとに単位を書いてください(数だけの比なら「2倍」、件数なら「1件」のように)` })
       if (!src)
         issues.push({
+          error: true,
           line: k,
           message: `前提「${name}」の出どころを、値の後ろの「|」のあとに ${CALC_SOURCES.join("・")} のどれかで書いてください(読み手がどの数を疑えばよいか分かるように)`,
         })
@@ -350,7 +352,8 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
       return void issues.push({ line: k, error: true, message: `「${name}」の式が読めません: ${(e as Error).message}(使えるのは + − × ÷ ^ と括弧、min・max)` })
     }
     const unit = parseUnit(cells[1] ?? "")
-    if (!unit.text) issues.push({ line: k, message: `式「${name}」の単位がありません。式の後ろの「|」のあとに単位を書いてください(件・GB・要求/秒 など。比なら「倍」)` })
+    if (!unit.text)
+      issues.push({ line: k, error: true, message: `式「${name}」の単位がありません。式の後ろの「|」のあとに単位を書いてください(件・GB・要求/秒 など。比なら「倍」)` })
     lines.push({ kind: "formula", name, expr, source: right, unit, note: cells.slice(2).filter(Boolean).join(" "), line: k })
   })
   if (!lines.length) issues.push({ error: true, message: "```calc の中に「名前 = 値 | 出どころ」(前提)と「名前 = 式 | 単位」(式)の行を書いてください" })
@@ -366,6 +369,7 @@ export function parseCalc(body: string[]): { calc: Calc; issues: FigureIssue[] }
 
   // 未定義の名前と、式の輪。計算できる順(order)は、輪にも未定義にもかからない式だけ
   const formulas = lines.filter((x): x is CalcFormula => x.kind === "formula")
+  if (lines.length && !formulas.length) issues.push({ error: true, message: "試算の結果を求める式を「年間件数 = 週の件数 × 52 | 件」のように書いてください" })
   for (const f of formulas)
     for (const n of exprNames(f.expr))
       if (!byName.has(n)) issues.push({ line: f.line, error: true, message: `式「${f.name}」の「${n}」は、前提にも式にもありません(名前は = の前と同じ字で書きます)` })

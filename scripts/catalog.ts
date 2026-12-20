@@ -50,15 +50,9 @@ if (flat) {
     reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
   })
 } else delete spec.questions
-const [sign, register, photos] = ["E-1", "E-2", "E-3"].map((id) => spec.endpoints.find((e: { id: string }) => e.id === id))
-const key = "uploads/sea.jpg"
-sign.requestExample = { contentType: "image/jpeg", size: 245760 }
-sign.response.example = { key, url: "https://example.org/put/abc" }
+const [sign, register] = spec.endpoints
 sign.errors[0].example = { code: "too_large" }
-register.requestExample = { key }
-register.response.example = { photo: { id: "ph_42", createdAt: "2026-12-09T09:41:00Z" } }
 register.errors[0].example = { code: "not_uploaded" }
-photos.response.example = { items: [{ id: "ph_42", url: "https://example.org/sea.jpg" }] }
 // 手続き名で呼ぶ API(tRPC など)の見本(写真のアップロードのサンプルは REST なので)
 spec.endpoints.push({
   id: "E-9",
@@ -70,7 +64,8 @@ spec.endpoints.push({
     { name: "id", type: "string", required: true, desc: "写真の ID" },
     { name: "name", type: "string", required: true, desc: "新しい名前" },
   ],
-  response: { status: "200", fields: [] },
+  requestExample: { id: "ph_42", name: "夕焼け" },
+  response: { status: "200", noBody: true, fields: [] },
   errors: [
     { code: "UNAUTHORIZED", desc: "ログインしていない" },
     { code: "NOT_FOUND", desc: "写真がない" },
@@ -84,16 +79,16 @@ spec.flows.push({
   steps: [
     { from: "web", to: "api", label: "差し替えを頼む", say: "利用者が写真の差し替えを選ぶと、画面は API に差し替え用の URL を頼みます。" },
     { from: "api", to: "db", label: "持ち主を確かめる", say: "写真の持ち主が頼んだ利用者か確かめます。" },
-    { from: "db", to: "api", label: "持ち主", type: "return" },
+    { from: "db", to: "api", label: "持ち主", say: "写真に記録された利用者の ID を返して依頼者と照合します。", type: "return" },
     { from: "api", to: "files", label: "署名", must: true, say: "新しい写真の置き場所に、5分だけ有効な書き込み用の URL を署名します。前の写真の URL は使い回しません。" },
-    { from: "api", to: "web", label: "URL", type: "return" },
+    { from: "api", to: "web", label: "URL", say: "画面が保存先に直接送れるよう、署名した URL を返します。", type: "return" },
     { from: "web", to: "files", label: "PUT", say: "画面は新しい写真を直接 PUT します。" },
     { from: "web", to: "api", label: "差し替えを確定", say: "送り終えたら、画面は API に確定を伝えます。" },
     { from: "api", to: "db", label: "UPDATE", must: true, say: "版の番号が頼んだときと同じときだけ書き換えます。違えば、ほかの端末が先に差し替えたので断ります。" },
-    { from: "api", to: "thumbs", label: "サムネイルを作り直す", type: "async" },
-    { from: "api", to: "files", label: "前の写真を消す" },
-    { from: "api", to: "api", label: "キャッシュを消す" },
-    { from: "api", to: "web", label: "差し替え済み", type: "return" },
+    { from: "api", to: "thumbs", label: "サムネイルを作り直す", say: "一覧にも新しい写真を反映するために縮小画像を更新します。", type: "async" },
+    { from: "api", to: "files", label: "前の写真を消す", say: "参照が切り替わったので旧ファイルを片付けます。" },
+    { from: "api", to: "api", label: "キャッシュを消す", say: "次の読み込みで古い写真が出ないようにします。" },
+    { from: "api", to: "web", label: "差し替え済み", say: "新しい写真の表示に切り替えられることを画面に伝えます。", type: "return" },
   ],
 })
 // 分岐のある流れ(どれか1つだけが起きる枝)の見本
@@ -103,7 +98,7 @@ spec.flows.push({
   participants: ["web", "api", "files", "db"],
   steps: [
     { from: "web", to: "api", label: "登録を頼む", say: "送り終えたら、画面は API に登録を頼みます。" },
-    { from: "api", to: "api", label: "署名の期限を確かめる" },
+    { from: "api", to: "api", label: "署名の期限を確かめる", say: "発行時刻から登録を許可できるかを判定します。" },
     { from: "api", to: "db", label: "INSERT", when: "期限内なら", say: "写真の行を書き込み、一覧に出るようにします。" },
     { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら", must: true, say: "期限の切れた URL で送った写真は登録せず、置き場所から消します。" },
   ],
@@ -114,12 +109,12 @@ spec.flows.push({
   title: "期限切れの登録を断る",
   participants: ["web", "api", "files", "db"],
   steps: [
-    { from: "web", to: "api", label: "登録を頼む" },
-    { from: "api", to: "api", label: "署名の期限を確かめる" },
+    { from: "web", to: "api", label: "登録を頼む", say: "転送した写真を一覧に加えるよう依頼します。" },
+    { from: "api", to: "api", label: "署名の期限を確かめる", say: "発行時刻から登録を許可できるかを判定します。" },
     { from: "api", to: "db", label: "INSERT", when: "期限内なら", say: "写真の行を書き込み、一覧に出るようにします。" },
-    { from: "api", to: "files", label: "送られた写真を消す", when: "切れていたら" },
+    { from: "api", to: "files", label: "送られた写真を消す", say: "期限を過ぎた写真を保存先に残さないようにします。", when: "切れていたら" },
     { from: "api", to: "web", label: "410 を返す", type: "return", when: "切れていたら", end: true, change: "new", say: "画面は 410 を受けたら、送り直しの案内を出します。" },
-    { from: "api", to: "web", label: "登録済みを返す", type: "return" },
+    { from: "api", to: "web", label: "登録済みを返す", say: "一覧で新しい写真を確認できることを伝えます。", type: "return" },
   ],
 })
 // 並列の手順(parallel)の見本。写真を消すとき、原本と行を同時に消し、両方が済んでから返す
@@ -128,10 +123,10 @@ spec.flows.push({
   title: "写真を消す",
   participants: ["web", "api", "files", "db"],
   steps: [
-    { from: "web", to: "api", label: "削除を頼む" },
+    { from: "web", to: "api", label: "削除を頼む", say: "利用者が選んだ写真の ID を渡します。" },
     { from: "api", to: "files", label: "原本を消す", parallel: true, say: "2つの削除は同時に始めます。" },
-    { from: "api", to: "db", label: "行を消す", parallel: true },
-    { from: "api", to: "web", label: "2つが済んだら 204 を返す", type: "return" },
+    { from: "api", to: "db", label: "行を消す", say: "一覧に表示されないように写真の記録を削除します。", parallel: true },
+    { from: "api", to: "web", label: "2つが済んだら 204 を返す", say: "原本と記録の両方が消えてから画面に完了を伝えます。", type: "return" },
   ],
 })
 // API の変更前と変更後(版を上げたパス・型の変更・改名)の見本
@@ -141,7 +136,7 @@ spec.endpoints.push({
   path: "/v2/payments",
   before: { path: "/v1/charges" },
   component: "api",
-  summary: "支払いを1件作る。",
+  summary: "支払いを作成します。v2 では金額を整数で送り、支払い手段を payment_method で指定します。",
   change: "modified",
   calls: [
     { from: "web", to: "api", label: "支払いを作る" },
@@ -151,23 +146,43 @@ spec.endpoints.push({
     { name: "amount", type: "integer", required: true, desc: "金額(最小の通貨単位)", change: "modified", before: { type: "string" } },
     { name: "payment_method", renamedFrom: "source", type: "string", required: true, desc: "支払い手段の ID", change: "modified" },
   ],
-  response: { status: "201", fields: [{ name: "captured_at", type: "string", null: true, desc: "売上を確定した時刻", change: "modified", before: { null: false } }] },
+  requestExample: { amount: 1800, payment_method: "pm_42" },
+  response: {
+    status: "201",
+    example: { captured_at: null },
+    fields: [{ name: "captured_at", type: "string", null: true, required: true, desc: "売上の確定時刻。未確定なら null", change: "modified", before: { null: false } }],
+  },
 })
-// 返すヘッダのあるエラー・エラーの新規・すべてのメソッド(ANY)の見本
+// 返すヘッダのあるエラー・エラーの新規の見本
 spec.endpoints.push({
   id: "E-11",
-  method: "ANY",
-  path: "/v1/*",
+  method: "GET",
+  path: "/v1/quota",
   component: "api",
-  summary: "公開 API のすべて。上限を超えたら 429 を返す。",
+  summary: "利用回数を確認します。上限に達したら、Retry-After で指定された秒数を待って再試行します。",
   change: "modified",
   calls: [
     { from: "web", to: "api", label: "呼ぶ" },
     { to: "db", label: "上限を読む" },
   ],
-  response: { status: "200", fields: [{ name: "RateLimit-Remaining", in: "header", type: "integer", required: true, desc: "残りの回数", change: "new" }] },
+  requestNoBody: true,
+  response: {
+    status: "200",
+    example: { limit: 100 },
+    fields: [
+      { name: "limit", type: "integer", required: true, desc: "1 分あたりの上限回数" },
+      { name: "RateLimit-Remaining", in: "header", type: "integer", required: true, desc: "残りの回数", change: "new" },
+    ],
+  },
   errors: [
-    { status: "429", code: "rate_limited", desc: "上限を超えた", change: "new", headers: [{ name: "Retry-After", type: "integer", required: true, desc: "再試行まで待つ秒数" }] },
+    {
+      status: "429",
+      code: "rate_limited",
+      desc: "1 分あたりの上限を超えた",
+      example: { code: "rate_limited" },
+      change: "new",
+      headers: [{ name: "Retry-After", type: "integer", required: true, desc: "再試行まで待つ秒数" }],
+    },
     { status: "503", code: "maintenance", desc: "メンテナンス中", change: "removed" },
   ],
 })
@@ -179,11 +194,12 @@ spec.endpoints.push({
   component: "api",
   consumers: ["thumbs"],
   key: "photo_id",
-  summary: "写真を登録した。サムネイルを作らせる。",
+  payloadExample: { photo_id: "ph_42", owner_id: "user_7" },
+  summary: "写真を登録すると、API が THUMBS に通知します。利用者はサムネイルの完成を待たずに次の写真を登録できます。",
   change: "new",
   fields: [
     { name: "photo_id", type: "string", required: true, desc: "登録した写真の ID" },
-    { name: "owner_id", type: "string", required: true },
+    { name: "owner_id", type: "string", required: true, desc: "写真を登録した利用者の ID" },
   ],
 })
 // 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本
@@ -191,18 +207,19 @@ spec.data.tables.push({
   store: "db",
   name: "sessions",
   change: "modified",
-  desc: "ログインの記録。1行が1つの端末のログイン。",
-  retention: "最後に使ってから30日。[[api]] が毎晩消す",
+  desc: "端末ごとにログイン状態を記録します。",
+  retention: "最終利用から30日。期限切れの記録は [[api]] が毎晩削除します。",
   accessedBy: ["api"],
   columns: [
     { name: "id", type: "TEXT", key: "PK" },
     { name: "member_id", type: "TEXT", ref: "members.id" },
-    { name: "last_seen_at", type: "TEXT", desc: "UTC。最後に使った時刻。" },
+    { name: "device_id", type: "TEXT", desc: "ログインした端末の ID" },
+    { name: "last_seen_at", type: "TEXT", desc: "最終利用日時（UTC）" },
   ],
   indexes: [
-    { name: "sessions_member_seen", columns: ["member_id", "last_seen_at DESC"], change: "new", desc: "メンバーの端末を新しい順に読む。" },
-    { name: "sessions_member", columns: ["member_id"], change: "removed", desc: "上の索引の先頭の列で足りる。" },
-    { name: "sessions_id_member", columns: ["id", "member_id"], unique: true },
+    { name: "sessions_member_seen", columns: ["member_id", "last_seen_at DESC"], change: "new", desc: "最終利用が新しい順に端末を表示。" },
+    { name: "sessions_member", columns: ["member_id"], change: "removed", desc: "複合索引で同じ検索が可能。" },
+    { name: "sessions_device", columns: ["member_id", "device_id"], unique: true, desc: "同じ人・端末の二重登録を防止。" },
   ],
 })
 // 段階に添付する図(view)の見本。デプロイの3段階の手順に、その時点の ER図を添付する
@@ -222,9 +239,9 @@ spec.flows.push({
   title: "送りかけの写真を片付ける",
   participants: ["api", "db", "files"],
   steps: [
-    { from: "api", to: "db", label: "期限切れの送りかけを探す", timer: "毎日 03:00" },
-    { from: "api", to: "files", label: "送りかけの写真を消す" },
-    { from: "api", to: "api", label: "消せなかった分をやり直す", timer: "5分たったら" },
+    { from: "api", to: "db", label: "期限切れの送りかけを探す", say: "登録されないまま期限を過ぎた写真を特定します。", timer: "毎日 03:00" },
+    { from: "api", to: "files", label: "送りかけの写真を消す", say: "不要になった原本を保存先から取り除きます。" },
+    { from: "api", to: "api", label: "消せなかった分をやり直す", say: "一時的な障害が解消するのを待って再試行します。", timer: "5分たったら" },
   ],
 })
 const stageUsers = (cols: object[]) => [{ store: "db", name: "users", columns: [{ name: "id", type: "TEXT", key: "PK" }, ...cols] }]

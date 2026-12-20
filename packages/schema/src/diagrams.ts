@@ -109,6 +109,8 @@ export function checkDiagrams(spec: Diagrams, errors: Issue[], warnings: Issue[]
     const boxes = new Map(m.boxes.map((b) => [b.id, b]))
     m.boxes.forEach((b, k) => {
       const p = `${at}.boxes.${k}`
+      need(!!(b.name ?? b.id).trim(), p, "クラス図の箱に表示する名前を書いてください")
+      for (const key of ["attrs", "methods"] as const) b[key].forEach((m, j) => need(!!m.name.trim(), `${p}.${key}.${j}.name`, "属性やメソッドの名前を書いてください"))
       if (b.in) need(boxes.get(b.in)?.kind === "aggregate", `${p}.in`, `集約のルート "${b.in}" がありません。in には kind: aggregate の箱の id を書きます`)
       if (b.kind === "aggregate" && b.in)
         warnings.push({ path: `${p}.in`, message: `集約のルート ${b.id} は、ほかの集約の中に入れられません(集約は入れ子にしない)。in を消してください` })

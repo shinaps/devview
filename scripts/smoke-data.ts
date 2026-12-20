@@ -143,39 +143,39 @@ export async function checkRuledTables({ failures }, page) {
       const id = (c as HTMLElement).dataset.ref
       const api = id.startsWith("E-")
       const tables = c.querySelectorAll("[data-field-table]")
-      if (api && tables.length !== 1) out.push(`${id}: 項目の表が ${tables.length} 個に分かれる(受け取る・返す・エラーを1つの表に載せる)`)
-      const t = tables[0]
-      if (api) {
-        const tr = t.getBoundingClientRect()
-        for (const code of c.querySelectorAll("[data-code]")) {
-          const rect = code.getBoundingClientRect()
-          if (rect.left < tr.right - 1 && rect.top < tr.bottom - 1 && rect.bottom > tr.top + 1) out.push(id + ": JSON 例が仕様と重なる")
+      for (const t of tables) {
+        if (api) {
+          const section = t.closest("[data-api-section]")
+          if (!section) out.push(id + ": 項目が見出しと分かれている")
+          const tr = t.getBoundingClientRect()
+          for (const code of c.querySelectorAll("[data-code]")) {
+            const rect = code.getBoundingClientRect()
+            if (rect.left < tr.right - 1 && rect.top < tr.bottom - 1 && rect.bottom > tr.top + 1) out.push(id + ": JSON 例が仕様と重なる")
+            if (section?.contains(code) && rect.left >= tr.right && Math.abs(rect.top - section.getBoundingClientRect().top) > 1) out.push(id + ": 仕様と例の上端がずれる")
+          }
         }
-        for (const b of t.querySelectorAll("tbody")) {
-          const head = b.querySelector("tr")
-          if (!head?.matches("[data-section]")) out.push(`${id}: 区切りが帯の行から始まらない(${b.textContent.slice(0, 20)})`)
+        if (t.matches("[data-stacked]") || getComputedStyle(t.querySelector("tbody")).display !== "grid") continue
+        ruled++
+        if (api) apiRuled++
+        const rows = [...t.querySelectorAll("tr")]
+
+        const lefts = new Map()
+        for (const row of rows) {
+          const tds = [...row.querySelectorAll(":scope > td")]
+          if (!api && tds[2]) {
+            const tags = [...tds[2].querySelectorAll("[data-key],[data-key-link]")]
+            if (tags.some((x) => Math.abs(x.getBoundingClientRect().top - tags[0].getBoundingClientRect().top) > 3)) out.push(id + ": キーが複数行になっている")
+          }
+          tds.forEach((td, i) => {
+            if (!i) return
+            if (!api && parseFloat(getComputedStyle(td).borderLeftWidth) < 1) out.push(`${id}: 列の間に縦線がない(${i + 1} 列目 ${row.textContent.slice(0, 20)})`)
+            ;(lefts.get(i) ?? lefts.set(i, new Set()).get(i)).add(Math.round(td.getBoundingClientRect().left))
+          })
+          if (row !== rows.at(-1) && tds.some((td) => parseFloat(getComputedStyle(td).borderBottomWidth) < 1))
+            out.push(`${id}: 行の間に横線がない(${row.textContent.slice(0, 20)})`)
         }
+        for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の位置が行ごとにずれる(${[...xs].join(", ")})`)
       }
-      if (t.matches("[data-stacked]") || getComputedStyle(t.querySelector("tbody")).display !== "grid") continue
-      ruled++
-      if (api) apiRuled++
-      const rows = [...t.querySelectorAll("tr:not([data-section])")]
-      const all = [...t.querySelectorAll("tr")]
-      const lefts = new Map()
-      for (const row of rows) {
-        const tds = [...row.querySelectorAll(":scope > td")]
-        if (!api && tds[2]) {
-          const tags = [...tds[2].querySelectorAll("[data-key],[data-key-link]")]
-          if (tags.some((x) => Math.abs(x.getBoundingClientRect().top - tags[0].getBoundingClientRect().top) > 3)) out.push(id + ": キーが複数行になっている")
-        }
-        tds.forEach((td, i) => {
-          if (!i) return
-          if (!api && parseFloat(getComputedStyle(td).borderLeftWidth) < 1) out.push(`${id}: 列の間に縦線がない(${i + 1} 列目 ${row.textContent.slice(0, 20)})`)
-          ;(lefts.get(i) ?? lefts.set(i, new Set()).get(i)).add(Math.round(td.getBoundingClientRect().left))
-        })
-        if (row !== all.at(-1) && tds.some((td) => parseFloat(getComputedStyle(td).borderBottomWidth) < 1)) out.push(`${id}: 行の間に横線がない(${row.textContent.slice(0, 20)})`)
-      }
-      for (const [i, xs] of lefts) if (xs.size > 1) out.push(`${id}: ${i + 1} 列目の位置が行ごとにずれる(${[...xs].join(", ")})`)
     }
     return { out, ruled, apiRuled, api: cards.filter((c) => (c as HTMLElement).dataset.ref.startsWith("E-")).length }
   })
@@ -232,7 +232,7 @@ export async function checkErrorRows({ failures }, page) {
       rows += errs.length
       const lefts = (sel) => new Set([...c.querySelectorAll(sel)].filter((x) => x.getClientRects().length).map((x) => Math.round(x.getBoundingClientRect().left)))
       for (const i of [1, 3])
-        if (errs.length && lefts(`[data-fields] tr > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1)
+        if (errs.length && lefts(`[data-fields] > td:nth-child(${i}), [data-error] > td:nth-child(${i})`).size > 1)
           out.push(`${(c as HTMLElement).dataset.ref}: エラーの行の${i === 1 ? "名前" : "説明"}の列が項目の表とそろわない`)
       for (const e of c.querySelectorAll("[data-error][data-change], [data-error-header][data-change]")) {
         const clear = (x) => !x || getComputedStyle(x).backgroundColor === "rgba(0, 0, 0, 0)"

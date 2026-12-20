@@ -218,7 +218,9 @@
      "desc": "29番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     }
    ],
+   "requestExample": {"customer_notification_preference_override_reason": "メール配信を希望", "payment_method_fingerprint_v2": "pm_demo", "metadata": {"order": [{"key": "source", "value": "web"}]}, "line_item_00_amount_including_tax": 500, "line_item_01_amount_including_tax": 500, "line_item_02_amount_including_tax": 500, "line_item_03_amount_including_tax": 500, "line_item_04_amount_including_tax": 500, "line_item_05_amount_including_tax": 500, "line_item_06_amount_including_tax": 500, "line_item_07_amount_including_tax": 500, "line_item_08_amount_including_tax": 500, "line_item_09_amount_including_tax": 500, "line_item_10_amount_including_tax": 500, "line_item_11_amount_including_tax": 500, "line_item_12_amount_including_tax": 500, "line_item_13_amount_including_tax": 500, "line_item_14_amount_including_tax": 500, "line_item_15_amount_including_tax": 500, "line_item_16_amount_including_tax": 500, "line_item_17_amount_including_tax": 500, "line_item_18_amount_including_tax": 500, "line_item_19_amount_including_tax": 500, "line_item_20_amount_including_tax": 500, "line_item_21_amount_including_tax": 500, "line_item_22_amount_including_tax": 500, "line_item_23_amount_including_tax": 500, "line_item_24_amount_including_tax": 500, "line_item_25_amount_including_tax": 500, "line_item_26_amount_including_tax": 500, "line_item_27_amount_including_tax": 500, "line_item_28_amount_including_tax": 500, "line_item_29_amount_including_tax": 500},
    "response": {
+    "example": {"updated_notification_preference_override_ids": ["pref_42"]},
     "status": "200",
     "fields": [
      {

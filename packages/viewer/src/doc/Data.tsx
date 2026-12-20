@@ -14,6 +14,8 @@ import {
   chipsClass,
   FieldTable,
   FieldTree,
+  fieldNameWidth,
+  nullText,
   FieldType,
   IMPACT_WORD,
   ImpactOf,
@@ -37,7 +39,7 @@ import { Prose } from "../components/Markdown"
 const top = (cols: { name: string }[]) => new Set(cols.map((c) => c.name))
 
 /** 列の札。複合主キーの PK には「複合」を添える(1列だけで一意だと読み違えないように) */
-const keyText = (k: string, composite: boolean) => (k === "PK" && composite ? "PK 複合" : k)
+export const keyText = (k: string, composite: boolean) => (k === "PK" && composite ? "PK 複合" : k)
 const KEY_HINT: Record<string, string> = { PK: "主キー", FK: "外部キー", IDX: "インデックス", UQ: "一意", PART: "パーティションのキー", CLUSTER: "クラスタのキー" }
 /**
  * 札に出す文字。PK・IDX・UQ は DB の慣用の略号なのでそのまま、分割とクラスタは日本語で書く
@@ -56,9 +58,6 @@ type KeyItem = { k: string; mark?: keyof typeof MARK_CHANGE }
 /* フィールド表の1つのセルの左右の余白(px-4.5 の両側)。列の幅はセルの余白を含めて決める */
 const CELL_PAD = rem(2.25)
 const storageCard = "mb-3 [&>[data-slot=card-header]]:py-2 [&>[data-slot=card-footer]]:py-2"
-/** FieldTree の入れ子の1段の字下げ(parts の INDENT と同じ)と、子の行の「└」の後ろの間 */
-const INDENT = 18
-const TREE_MARK_GAP = rem(0.375)
 /** 札(Tag)どうしの間、札と「追加」「削除」の印の間 */
 const TAG_GAP = rem(0.25)
 const MARK_GAP = rem(0.125)
@@ -93,16 +92,14 @@ function useTableTracks(t0: Table): Tracks {
     let tag = 0
     const walk = (t: Table, cols: Column[], depth: number) =>
       cols.forEach((c) => {
-        const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + TREE_MARK_GAP : 0
         // 名前の横に並ぶもの(前の名前・変更のピル・影響のチップ)も同じ行に入る幅にする(入らないとピルだけ次の行に落ちる)
         const beside = [
-          oldNameOf(c) ? textWidth(oldNameOf(c)!, FONT.sm, 400, true) : 0,
           c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0,
           ...(depth
             ? []
             : model.impactsFor(`${t.name}.${c.name}`).map((x) => textWidth(IMPACT_WORD, FONT.fine, 500) + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
         ].filter(Boolean)
-        name = Math.max(name, head + textWidth(c.name, FONT.sm, 500, true) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
+        name = Math.max(name, fieldNameWidth(c.name, oldNameOf(c), depth) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         const b = beforeOf(c)
         const was = (now: string, old: string | undefined, size: number) =>
           textWidth(now, size, 400, true) + (old === undefined || old === now ? 0 : textWidth(old, size, 400, true) + WAS_GAP * 2 + textWidth("→", size, 400))
@@ -140,7 +137,6 @@ function rawKeys(c: Pick<Column, "key" | "ref">) {
 
 /** 変更(modified)の列の、変更前の値(before に書いた属性だけ)。ER図の左右と同じく、変更でない列は前後が同じ */
 const beforeOf = (c: Column): NonNullable<Column["before"]> => (c.change === "modified" && c.before) || {}
-const nullText = (v: boolean | undefined) => (v ? "NULL" : "NOT NULL")
 /** 変更前の列名(renamedFrom か before.name)。今の名前と同じなら出さない */
 const oldNameOf = (c: Column) => {
   const n = c.renamedFrom ?? beforeOf(c).name
@@ -148,7 +144,7 @@ const oldNameOf = (c: Column) => {
 }
 
 /** 変更前の主キーが複合か(変更前に主キーだった列が2つ以上)。ER図の左右の箱と同じ数え方 */
-const compositeBefore = (t: Table) => t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...beforeOf(c) }).includes("PK")).length > 1
+export const compositeBefore = (t: Table) => t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...beforeOf(c) }).includes("PK")).length > 1
 
 /**
  * 列の札。変更の列でキーを足した・外したときは、ER図の左右の差分と同じく、足した札に「追加」、外した札に「削除」の印を付けて両方を並べる。
@@ -293,7 +289,7 @@ export function IndexColumns({ columns }: { columns: string[] }) {
       <Fragment key={i}>
         {i > 0 && ", "}
         {c.name}
-        {c.desc && " DESC"}
+        {c.desc && "\u00a0DESC"}
       </Fragment>
     )
   })
@@ -310,8 +306,20 @@ function IndexLine({ x }: { x: IndexDef }) {
   const was = b.columns && b.columns.join() !== x.columns.join() ? b.columns : undefined
   const kind = (u?: boolean) => (u ? "UQ" : "IDX")
   return (
-    <div data-index={x.name ?? x.columns.join(",")} data-change={x.change} className="grid gap-0.5">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <div
+      data-index={x.name ?? x.columns.join(",")}
+      data-change={x.change}
+      className="col-span-full grid grid-cols-subgrid items-baseline gap-y-1.5 border-t border-line px-4.5 py-3"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-2 @max-[52rem]/index:empty:hidden">
+        {x.name && (
+          <code data-index-name className="font-medium wrap-anywhere">
+            {x.name}
+          </code>
+        )}
+        {x.change && <Change change={x.change} />}
+      </div>
+      <div className="flex min-w-0 items-baseline gap-2">
         <Hint hint={x.unique ? "一意の索引" : "索引"}>
           {b.unique !== undefined && b.unique !== !!x.unique ? (
             <Was was={<span className="font-mono text-xs">{kind(b.unique)}</span>}>
@@ -321,27 +329,37 @@ function IndexLine({ x }: { x: IndexDef }) {
             <Tag>{kind(x.unique)}</Tag>
           )}
         </Hint>
-        <code data-index-cols className={cn(removed ? `text-muted-foreground ${STRUCK}` : "text-ink")}>
+        <code data-index-cols className={cn("min-w-0 wrap-anywhere", removed ? `text-muted-foreground ${STRUCK}` : "text-ink")}>
           <Was was={was && <IndexColumns columns={was} />}>
             <span>
               <IndexColumns columns={x.columns} />
             </span>
           </Was>
         </code>
-        {/* 索引の名前は括弧に入れる(列の並びと同じ等幅で続けると、どこまでが列でどこからが名前か読めない) */}
-        {x.name && (
-          <code data-index-name className="text-xs wrap-anywhere">
-            ({x.name})
-          </code>
-        )}
-        {x.change && <Change change={x.change} />}
-      </p>
-      {/* 説明はどの索引でも次の行に字下げして置く(新規と削除で置き方がそろい、どの索引の説明かが読める) */}
+      </div>
       {x.desc && (
-        <p data-index-desc className="pl-4">
+        <div data-index-desc className="min-w-0 wrap-anywhere text-muted-foreground">
           <Prose text={x.desc} />
-        </p>
+        </div>
       )}
+    </div>
+  )
+}
+
+function IndexList({ indexes }: { indexes: IndexDef[] }) {
+  const descriptions = indexes.some((x) => x.desc)
+  return (
+    <div className="@container/index text-sm">
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-x-5", descriptions ? "@min-[52rem]/index:grid-cols-[1fr_1.27fr_1.08fr]" : "@min-[52rem]/index:grid-cols-[1fr_2fr]")}>
+        <div className="col-span-full grid grid-cols-subgrid border-t border-line bg-soft px-4.5 py-2 text-xs font-medium text-muted-foreground">
+          <span className="font-semibold text-ink">索引</span>
+          <span className="@max-[52rem]/index:hidden">対象列</span>
+          {descriptions && <span className="@max-[52rem]/index:hidden">説明</span>}
+        </div>
+        {indexes.map((x, i) => (
+          <IndexLine key={i} x={x} />
+        ))}
+      </div>
     </div>
   )
 }
@@ -383,6 +401,9 @@ export function sharedAccess(tables: Table[]): readonly string[] | null {
 }
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
+// 一覧と ER 図で、列や索引だけの変更も同じテーブルの変更として扱う。
+export const tableChange = (t: Table) => t.change ?? (t.columns.some((c) => c.change) || t.indexes.some((x) => x.change) ? "modified" : undefined)
+
 /** テーブル1つのカード(列の木と、使うコンポーネント)。データのビューと文書の埋め込みで使う */
 export function TableCard({ t }: { t: Table }) {
   const { model } = useSpecData()
@@ -399,12 +420,12 @@ export function TableCard({ t }: { t: Table }) {
         <CardTitle removed={t.change === "removed"}>{t.name}</CardTitle>
         {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
         <StoreName store={t.store} />
-        <Change change={t.change} />
+        <Change change={tableChange(t)} />
         <ReviewOf id={t.name} label onlyIssues />
         <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
-      {(t.desc || t.retention || part.length > 0 || cluster.length > 0 || t.indexes.length > 0) && (
+      {(t.desc || t.retention || part.length > 0 || cluster.length > 0) && (
         <div className="grid gap-1 border-b border-line px-4.5 py-2 text-sm text-muted-foreground">
           {t.desc && (
             <p data-table-desc>
@@ -423,28 +444,19 @@ export function TableCard({ t }: { t: Table }) {
               {cluster.length > 0 && <LayoutPart k="CLUSTER" cols={cluster} sep="→" />}
             </p>
           )}
-          {t.indexes.map((x, i) => (
-            <IndexLine key={i} x={x} />
-          ))}
         </div>
       )}
       <FieldTable tracks={tracks}>
         <FieldTree
           items={t.columns}
+          previousName={oldNameOf}
           row={(c, name, path) => {
             const b = beforeOf(c)
-            const oldName = oldNameOf(c)
             return (
               <TableRow data-change={c.change} data-field={path}>
                 <TableCell>
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {name}
-                    {/* 名前を変えた列は、前の名前を打ち消し線で添える(カードだけ見ても、前の列と同じものだと分かるように) */}
-                    {oldName && (
-                      <span data-renamed-from className={`font-mono text-xs text-muted-foreground ${STRUCK}`} title="変更前の列名">
-                        {oldName}
-                      </span>
-                    )}
                     {c.change && <Change change={c.change} />}
                     {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
                     {path === c.name && model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
@@ -490,6 +502,7 @@ export function TableCard({ t }: { t: Table }) {
           }}
         />
       </FieldTable>
+      {t.indexes.length > 0 && <IndexList indexes={t.indexes} />}
       {t.accessedBy.length > 0 && !(shared && sameList(t.accessedBy, shared)) && (
         <CardFoot>
           {/* 帯の頭に何のチップかを書く(コンポーネントの名前だけ並ぶと、何のコンポーネントか読めない) */}

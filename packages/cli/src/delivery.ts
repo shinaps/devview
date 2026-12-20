@@ -40,7 +40,9 @@ function repoRoot(dir: string) {
 /** 実装レビューと文書が指すファイルのパスと、文書のコードの囲みの言語。色付けする言語を決めるのに使う */
 const codePaths = (spec: Spec) =>
   new Set([
-    ...(spec.endpoints.some((e) => e.requestExample !== undefined || e.response?.example !== undefined || e.errors.some((x) => x.example !== undefined))
+    ...(spec.endpoints.some(
+      (e) => e.payloadExample !== undefined || e.requestExample !== undefined || e.response?.example !== undefined || e.errors.some((x) => x.example !== undefined),
+    )
       ? [fencePath("json")]
       : []),
     ...specCodes(spec).map((x) => x.code.path),

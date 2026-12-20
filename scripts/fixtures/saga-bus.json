@@ -32,33 +32,33 @@
   ],
   "flows": [
     { "id": "F-1", "title": "正常な流れ", "participants": ["web", "ordersvc", "ordersdb", "bus", "inventory", "payment", "psp", "shipping"], "steps": [
-      { "from": "web", "to": "ordersvc", "label": "注文を送る" },
+      { "from": "web", "to": "ordersvc", "label": "注文を送る" , "say": "商品と個数を指定し、注文処理を始めます。"},
       { "from": "ordersvc", "to": "ordersdb", "label": "注文と OrderCreated を1トランザクションで書く", "must": true, "say": "注文の行と outbox の行を同じトランザクションで書きます。DB に書けたのにイベントが出ない、という食い違いをなくすためです。" },
       { "from": "ordersvc", "to": "web", "label": "202 と注文 ID を返す", "type": "return", "say": "確定を待たずに返します。画面は注文の状態を読みに来ます。" },
       { "from": "ordersvc", "to": "bus", "label": "OrderCreated", "type": "async", "say": "outbox の中継が未送信の行を読んで発行します。発行に失敗しても行が残るので、次の周期で出し直します。" },
-      { "from": "bus", "to": "inventory", "label": "OrderCreated を届ける", "type": "async" },
+      { "from": "bus", "to": "inventory", "label": "OrderCreated を届ける", "type": "async" , "say": "在庫側が注文の内容から必要数を確保します。"},
       { "from": "inventory", "to": "bus", "label": "StockReserved", "type": "async", "say": "在庫を15分の期限つきで予約します。期限内に決済が終わらなければ予約は自動で外れます。" },
-      { "from": "bus", "to": "payment", "label": "StockReserved を届ける", "type": "async" },
+      { "from": "bus", "to": "payment", "label": "StockReserved を届ける", "type": "async" , "say": "在庫を確保できた注文だけを決済に進めます。"},
       { "from": "payment", "to": "psp", "label": "請求する(冪等キー=order_id)", "must": true, "say": "決済代行には order_id を冪等キーとして渡します。タイムアウトで再送しても二重に請求されません。" },
-      { "from": "psp", "to": "payment", "label": "売上を返す", "type": "return" },
-      { "from": "payment", "to": "bus", "label": "PaymentCompleted", "type": "async" },
-      { "from": "bus", "to": "shipping", "label": "PaymentCompleted を届ける", "type": "async" },
-      { "from": "shipping", "to": "bus", "label": "ShipmentScheduled", "type": "async" },
-      { "from": "bus", "to": "ordersvc", "label": "ShipmentScheduled を届ける", "type": "async" },
-      { "from": "ordersvc", "to": "ordersdb", "label": "CONFIRMED にする" }
+      { "from": "psp", "to": "payment", "label": "売上を返す", "type": "return" , "say": "決済結果を注文と対応づけられるようにします。"},
+      { "from": "payment", "to": "bus", "label": "PaymentCompleted", "type": "async" , "say": "決済が完了した注文を後続の処理に知らせます。"},
+      { "from": "bus", "to": "shipping", "label": "PaymentCompleted を届ける", "type": "async" , "say": "決済済みの注文を発送の対象にします。"},
+      { "from": "shipping", "to": "bus", "label": "ShipmentScheduled", "type": "async" , "say": "発送の予定が決まったことを通知します。"},
+      { "from": "bus", "to": "ordersvc", "label": "ShipmentScheduled を届ける", "type": "async" , "say": "注文側が発送予定の確定を受け取ります。"},
+      { "from": "ordersvc", "to": "ordersdb", "label": "CONFIRMED にする" , "say": "発送の準備まで進んだ注文を確定します。"}
     ] },
     { "id": "F-2", "title": "在庫切れ・決済の失敗と補償", "participants": ["bus", "inventory", "payment", "psp", "ordersvc", "ordersdb"], "steps": [
-      { "from": "bus", "to": "inventory", "label": "OrderCreated を届ける", "type": "async" },
+      { "from": "bus", "to": "inventory", "label": "OrderCreated を届ける", "type": "async" , "say": "注文を受けて在庫の引き当てを始めます。"},
       { "from": "inventory", "to": "bus", "label": "StockRejected", "type": "async", "when": "在庫が足りなければ", "say": "在庫切れなら決済へ進みません。注文サービスがこれを受けて CANCELLED にし、サーガはここで終わります。" },
-      { "from": "inventory", "to": "bus", "label": "StockReserved", "type": "async", "when": "在庫があれば" },
-      { "from": "bus", "to": "payment", "label": "StockReserved を届ける", "type": "async" },
-      { "from": "payment", "to": "psp", "label": "請求する" },
-      { "from": "psp", "to": "payment", "label": "断る(残高不足など)", "type": "return" },
-      { "from": "payment", "to": "bus", "label": "PaymentFailed", "type": "async" },
+      { "from": "inventory", "to": "bus", "label": "StockReserved", "type": "async", "when": "在庫があれば" , "say": "確保した在庫を注文と対応づけて通知します。"},
+      { "from": "bus", "to": "payment", "label": "StockReserved を届ける", "type": "async" , "say": "確保できた商品について決済を開始します。"},
+      { "from": "payment", "to": "psp", "label": "請求する" , "say": "決済先に注文金額の引き落としを依頼します。"},
+      { "from": "psp", "to": "payment", "label": "断る(残高不足など)", "type": "return" , "say": "支払えないため発送には進めません。"},
+      { "from": "payment", "to": "bus", "label": "PaymentFailed", "type": "async" , "say": "確保した在庫を戻せるように決済失敗を知らせます。"},
       { "from": "bus", "to": "inventory", "label": "PaymentFailed を届ける", "type": "async", "must": true, "say": "補償は在庫の予約を戻すことです。戻しも冪等にし、同じイベントが2回来ても在庫を2回増やしません。" },
-      { "from": "inventory", "to": "bus", "label": "StockReleased", "type": "async" },
-      { "from": "bus", "to": "ordersvc", "label": "StockReleased を届ける", "type": "async" },
-      { "from": "ordersvc", "to": "ordersdb", "label": "CANCELLED にする" }
+      { "from": "inventory", "to": "bus", "label": "StockReleased", "type": "async" , "say": "商品が再び注文可能になったことを通知します。"},
+      { "from": "bus", "to": "ordersvc", "label": "StockReleased を届ける", "type": "async" , "say": "注文側で在庫の解放を確認します。"},
+      { "from": "ordersvc", "to": "ordersdb", "label": "CANCELLED にする" , "say": "在庫が戻ってから注文を取り消し済みにします。"}
     ] }
   ],
   "endpoints": [
@@ -68,7 +68,8 @@
         { "name": "Idempotency-Key", "in": "header", "type": "string", "required": true, "change": "new", "desc": "画面が注文ごとに作る UUID。同じキーの再送には最初の結果を返す。" },
         { "name": "items", "type": "Item[]", "required": true, "desc": "商品 ID と数量。" }
       ],
-      "response": { "status": "202", "fields": [
+      "requestExample": {"items": [{"sku": "book", "quantity": 1}]},
+      "response": { "example": {"order_id": "ord_42", "status": "PENDING"}, "status": "202", "fields": [
         { "name": "order_id", "type": "string", "required": true },
         { "name": "status", "type": "string", "required": true, "change": "modified", "before": { "type": "\"CONFIRMED\"" }, "desc": "受付時は常に PENDING。" }
       ] },
@@ -78,7 +79,8 @@
       ] },
     { "id": "E-2", "method": "subscription", "path": "order.created", "component": "ordersvc", "summary": "注文を受け付けた。在庫の予約を始めさせる。", "change": "new",
       "calls": [{ "from": "ordersvc", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "inventory", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "occurred_at": "2026-12-08T09:00:00Z", "items": [{"sku": "book", "quantity": 1}], "amount": 1800}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true, "desc": "受け手はこれで処理済みかを判定する。" },
         { "name": "order_id", "type": "string", "required": true, "desc": "パーティションのキー。同じ注文のイベントは順に届く。" },
         { "name": "occurred_at", "type": "string(RFC3339)", "required": true },
@@ -87,7 +89,8 @@
       ] } },
     { "id": "E-3", "method": "subscription", "path": "stock.reserved", "component": "inventory", "summary": "在庫を期限つきで予約した。決済を始めさせる。", "change": "new",
       "calls": [{ "from": "inventory", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "payment", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "reservation_id": "res_42", "expires_at": "2026-12-08T09:15:00Z"}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "reservation_id", "type": "string", "required": true },
@@ -95,35 +98,40 @@
       ] } },
     { "id": "E-4", "method": "subscription", "path": "stock.rejected", "component": "inventory", "summary": "在庫が足りない。注文を取り消させる。", "change": "new",
       "calls": [{ "from": "inventory", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "ordersvc", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "missing_items": ["book"]}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "missing_items", "type": "string[]", "required": true, "desc": "足りなかった商品 ID。" }
       ] } },
     { "id": "E-5", "method": "subscription", "path": "payment.completed", "component": "payment", "summary": "売上が立った。出荷を手配させる。", "change": "new",
       "calls": [{ "from": "payment", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "shipping", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "charge_id": "pay_42"}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "charge_id", "type": "string", "required": true, "desc": "決済代行の売上 ID。返金に使う。" }
       ] } },
     { "id": "E-6", "method": "subscription", "path": "payment.failed", "component": "payment", "summary": "決済が断られたか、タイムアウトの上限を超えた。在庫を戻させる。", "change": "new",
       "calls": [{ "from": "payment", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "inventory", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "reason": "insufficient_funds"}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "reason", "type": "string", "required": true, "desc": "declined / timeout。" }
       ] } },
     { "id": "E-7", "method": "subscription", "path": "stock.released", "component": "inventory", "summary": "予約を戻した。注文を取り消しで閉じさせる。", "change": "new",
       "calls": [{ "from": "inventory", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "ordersvc", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "reservation_id": "res_42"}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "reservation_id", "type": "string", "required": true }
       ] } },
     { "id": "E-8", "method": "subscription", "path": "shipment.scheduled", "component": "shipping", "summary": "出荷を手配した。注文を確定させる。", "change": "new",
       "calls": [{ "from": "shipping", "to": "bus", "label": "発行", "async": true }, { "from": "bus", "to": "ordersvc", "label": "届ける", "async": true }],
-      "response": { "status": "event", "fields": [
+      "requestNoBody": true,
+      "response": { "example": {"event_id": "019350c2-7e00-7174-9c5d-ae17d48b7027", "order_id": "ord_42", "ship_by": "2026-12-10"}, "status": "event", "fields": [
         { "name": "event_id", "type": "string(UUIDv7)", "required": true },
         { "name": "order_id", "type": "string", "required": true },
         { "name": "ship_by", "type": "string(date)", "required": true, "desc": "出荷予定日。" }

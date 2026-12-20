@@ -9,7 +9,7 @@ import { longCells, proseFigures } from "../packages/schema/src/proseFigures.ts"
 export function proseFigureChecks(root, fail) {
   const feature = { id: "x", title: "x" }
   const components = ["web", "api", "db", "queue", "worker"].map((id) => ({ id, name: id, kind: "worker" }))
-  const flows = [{ id: "F-1", title: "注文", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "送る" }] }]
+  const flows = [{ id: "F-1", title: "注文", participants: ["web", "api"], steps: [{ from: "web", to: "api", label: "送る", say: "注文内容を渡して受け付けを依頼します。" }] }]
   const data = { feature, components, flows }
   const warned = (doc) => validate({ ...data, doc }).warnings.filter((w) => w.message.includes("一目で読めます"))
   const expect = (name, doc, word) => {

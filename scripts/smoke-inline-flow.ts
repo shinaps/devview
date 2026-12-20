@@ -55,7 +55,12 @@ export function inlineFlowSchemaChecks(root, failures) {
   if ("error" in arch || arch.kind !== "arch") fail("flows のない囲みが構成図として読まれない")
 
   const fence = (json, ids = "") => "```devview" + (ids && ` ${ids}`) + "\n" + JSON.stringify(json) + "\n```"
-  const flow = (id, participants = ["api", "posts-db"]) => ({ id, title: "流れ", participants, steps: [{ from: participants[0], to: participants[1], label: "書く" }] })
+  const flow = (id, participants = ["api", "posts-db"]) => ({
+    id,
+    title: "流れ",
+    participants,
+    steps: [{ from: participants[0], to: participants[1], label: "書く", say: "内容を永続化します。" }],
+  })
   const errs = (extra, d) =>
     validate({ ...data, ...extra, doc: `# x\n\n${d}` })
       .errors.map((e) => e.message)

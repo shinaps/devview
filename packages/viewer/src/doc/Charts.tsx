@@ -1,9 +1,8 @@
 import { fmt, ticks } from "@shinaps/devview-schema/chart-scale"
 import { WidthProbe } from "../components/WidthProbe"
-import { panelClass } from "../components/parts"
+import { FigurePanel } from "../components/parts"
 import { SERIES } from "../lib/seriesColors"
 import { chartAxisKind, chartPos, chartTimes, limitSeries, SERIES_FORECAST, SERIES_UNIT, seriesPlain, waterfallBars, type Chart } from "@shinaps/devview-schema"
-import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { Fragment, useLayoutEffect, useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
 import { FONT, rem, cssWidth, useFontsVersion } from "../lib/measure"
@@ -613,8 +612,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
     )
   return (
     // 注記と目盛りが読める幅を確保し、収まらないときはグラフの中だけを横に送る。
-    <figure data-chart-series={series.length} className={cn(panelClass, "overflow-x-auto px-2 pt-3 pb-2 sm:px-4")}>
-      <FigureBar className={FIGURE_BAR} />
+    <FigurePanel data-chart-series={series.length} variant="chart" scroll className="px-2 sm:px-4">
       <div ref={box} className="relative flex flex-col gap-3" onMouseLeave={() => setHover(null)}>
         <WidthProbe onWidth={setWidth} absolute />
         {panels.map(({ members, k, labels, ticksBelow, h, M, ys, y, limits, seriesEnds, valueLabels, events, ranges, noteY, line, area, band, tipBox }) => (
@@ -972,7 +970,7 @@ function SeriesChart({ chart }: { chart: Chart }) {
         head={[chart.x || "時刻", ...series]}
         rows={chart.rows.map((r, i) => [atText[i], ...r.values.map((v) => (v === null ? "なし" : String(v)))])}
       />
-    </figure>
+    </FigurePanel>
   )
 }
 
@@ -1043,8 +1041,7 @@ function Waterfall({ chart }: { chart: Chart }) {
   const downs = bars.some((b) => b.kind === "delta" && b.value < 0)
   const fill = (b: (typeof bars)[number]) => (b.kind === "level" ? WF.level : b.value >= 0 ? WF.up : WF.down)
   return (
-    <figure data-waterfall className={cn(panelClass, "overflow-x-auto px-4 pt-3 pb-2")}>
-      <FigureBar className={FIGURE_BAR} />
+    <FigurePanel data-waterfall variant="chart" scroll>
       <div className="relative flex flex-col gap-1" style={{ minWidth: left + right + n * slotMin }}>
         <WidthProbe onWidth={setWidth} absolute />
         <div data-chart-legend className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -1149,6 +1146,6 @@ function Waterfall({ chart }: { chart: Chart }) {
           rows={bars.map((b) => [b.label, b.kind === "delta" ? signed(b.value) : fmt(b.value)])}
         />
       </div>
-    </figure>
+    </FigurePanel>
   )
 }

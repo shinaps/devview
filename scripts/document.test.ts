@@ -127,3 +127,43 @@ test("同名の部品 JSON を足しても本文の ID と題を引き継ぎ、�
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("API は送信・応答のそれぞれで本文例と本文なしを区別する", () => {
+  const endpoint = { id: "E-1", component: "api", method: "POST", path: "/photos" }
+  const issues = (request: object, response: object) =>
+    validate({
+      feature: { id: "upload", title: "写真を送る" },
+      components: [{ id: "api", name: "写真", kind: "worker" }],
+      endpoints: [{ ...endpoint, ...request, response: { status: "200", ...response } }],
+      doc: "```devview E-1\n```",
+    }).errors.map((x) => x.path)
+  expect(issues({}, {})).toEqual(["endpoints.0.requestExample", "endpoints.0.response.example"])
+  expect(issues({ requestNoBody: true }, { example: null })).toEqual([])
+  const request = [{ name: "size", type: "number", required: true }]
+  expect(issues({ request, requestExample: {} }, { noBody: true, example: null })).toEqual(["endpoints.0.requestExample", "endpoints.0.response.noBody"])
+  expect(issues({ request, requestExample: { size: 0 } }, { noBody: true })).toEqual([])
+  expect(issues({ request, requestExample: { size: null } }, { noBody: true })).toEqual(["endpoints.0.requestExample.size"])
+  expect(issues({ request: [{ ...request[0], null: true }], requestExample: { size: null } }, { noBody: true })).toEqual([])
+  const fields = [{ name: "items", type: "Photo[]", fields: request }]
+  expect(issues({ requestNoBody: true }, { fields, example: { items: [{ size: 0 }, {}] } })).toEqual(["endpoints.0.response.example.items.1.size"])
+  expect(issues({ requestNoBody: true }, { fields, example: { items: [] } })).toEqual([])
+})
+
+test("段階の図でも箱の名前と列の定義を検査する", () => {
+  const { errors } = validate({
+    feature: { id: "stage", title: "段階" },
+    views: [{ id: "V-1", title: "初期", components: [{ id: "db", name: " ", kind: "db" }], tables: [{ name: "users", store: "db", columns: [] }] }],
+    doc: "[[V-1]]",
+  })
+  expect(errors.map((x) => x.path)).toEqual(expect.arrayContaining(["views.0.components.0.name", "views.0.tables.0"]))
+})
+
+test("入れ子の比較でも条件と各系列の単位を通常の検査で求める", () => {
+  const check = (condition: string, unit: string) =>
+    validate({
+      feature: { id: "orders", title: "注文" },
+      doc: "````compare 旧版 | 新版" + condition + "\n```chart\n日 | 注文(件) | 返品(見込み)" + unit + "\n月 | 10 | 1\n火 | 12 | 2\n```\n---\n返品を受け付けない\n````",
+    }).errors.map((x) => x.path)
+  expect(check("", "")).toEqual(["文書 1 行目", "文書 2 行目"])
+  expect(check(" | 同じ店舗の月曜と火曜", "(件)")).toEqual([])
+})

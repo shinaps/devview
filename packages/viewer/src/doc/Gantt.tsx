@@ -1,11 +1,10 @@
 import { seriesColor } from "../lib/seriesColors"
 import { WidthProbe } from "../components/WidthProbe"
 import { ganttSchedule, ganttShown, type Gantt as GanttData, type GanttStatus } from "@shinaps/devview-schema"
-import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { CircleAlert, UserRound } from "lucide-react"
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Markdown } from "../components/Markdown"
-import { HScroll, panelClass } from "../components/parts"
+import { HScroll, FigurePanel } from "../components/parts"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { cn } from "../lib/utils"
 import { useRowCenters } from "./laneKit"
@@ -200,9 +199,8 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
   // 目盛りの帯: 上から月の名前・今日の札・日の目盛り
   const head = rem(4.25)
   return (
-    <figure ref={box} data-gantt className={cn(panelClass, "px-4 py-3")}>
+    <FigurePanel ref={box} data-gantt>
       <WidthProbe onWidth={setWidth} />
-      <FigureBar className={FIGURE_BAR} />
       {/* 長い計画は横に送る。送れることは HScroll の送るボタンで示す */}
       <HScroll>
         {/* グリッドは中身の幅(w-max)にする。枠の幅のままだと列が外へあふれ、名前の列を留める範囲(包みの幅)が送る途中で尽きて、名前の列が左の外へ出る */}
@@ -307,7 +305,7 @@ export function Gantt({ gantt }: { gantt: GanttData }) {
           )}
         </div>
       </HScroll>
-    </figure>
+    </FigurePanel>
   )
 }
 

@@ -23,7 +23,7 @@ export function figureSchemaChecks(fail) {
   const s = fig(ok.sankey).figure
   if (s.kind !== "sankey" || s.unit !== "万円" || s.links.length !== 2) fail(`サンキーの見出しの単位・流れの読み方が違う(${JSON.stringify(s)})`)
   // 「元の節の名前/名前」は同じ名前の別の節(図には / の後ろを出す)。前がどの節でもない「CI/CD」はそのまま
-  const sep = "```sankey\nR | A | 2\nR | B | 2\nA | A/計算 | 1\nB | B/計算 | 1\nR | CI/CD | 1\n```"
+  const sep = "```sankey\n元 | 先 | 転送量(GB)\nR | A | 2\nR | B | 2\nA | A/計算 | 1\nB | B/計算 | 1\nR | CI/CD | 1\n```"
   if (warn(sep)) fail(`元ごとに分けたサンキーの行き先を check が知らせる(${warn(sep)})`)
   const sepNodes = ["R", "A", "B", "A/計算", "B/計算", "CI/CD"]
   const shown = sepNodes.map((n) => sankeyLabel(n, sepNodes)).join()

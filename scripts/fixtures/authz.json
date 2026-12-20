@@ -108,12 +108,14 @@
         {
           "from": "web",
           "to": "api",
-          "label": "GET /admin/invoices/:id"
+          "label": "GET /admin/invoices/:id",
+          "say": "管理画面で選んだ請求書の閲覧を求めます。"
         },
         {
           "from": "api",
           "to": "api",
-          "label": "セッションから利用者とテナントを得る"
+          "label": "セッションから利用者とテナントを得る",
+          "say": "権限を判定する主体と所属先を確定します。"
         },
         {
           "from": "api",
@@ -127,7 +129,8 @@
           "from": "policy",
           "to": "db",
           "label": "請求書の tenant_id を読む",
-          "change": "new"
+          "change": "new",
+          "say": "請求書の所有者と利用者の所属先を照合します。"
         },
         {
           "from": "policy",
@@ -141,7 +144,8 @@
           "from": "api",
           "to": "db",
           "label": "請求書を読む",
-          "when": "許可なら"
+          "when": "許可なら",
+          "say": "閲覧を許可した請求書の内容だけを取得します。"
         },
         {
           "from": "api",
@@ -158,7 +162,8 @@
           "to": "web",
           "label": "請求書を返す",
           "type": "return",
-          "when": "許可なら"
+          "when": "許可なら",
+          "say": "管理画面で内容を確認できるようにします。"
         }
       ]
     },
@@ -175,7 +180,8 @@
         {
           "from": "web",
           "to": "api",
-          "label": "POST /admin/invoices/:id/resend"
+          "label": "POST /admin/invoices/:id/resend",
+          "say": "管理画面から対象の請求書の再送を依頼します。"
         },
         {
           "from": "api",
@@ -189,13 +195,15 @@
           "to": "logs",
           "label": "監査ログを書く",
           "type": "async",
-          "parallel": true
+          "parallel": true,
+          "say": "後から再送の依頼者と対象を追跡できるようにします。"
         },
         {
           "from": "api",
           "to": "web",
           "label": "両方が済んだら 202 を返す",
-          "type": "return"
+          "type": "return",
+          "say": "再送の受け付けが済んだことを依頼者に通知します。"
         }
       ]
     }

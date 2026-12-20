@@ -83,7 +83,7 @@ import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type 
 import { useSpecData, useUI } from "../lib/store"
 import { JUMP_EVENT } from "../lib/doc"
 import { arrive, mark } from "../lib/land"
-import { ToolToggle } from "./PartTools"
+import { FigureBar, FIGURE_BAR, ToolToggle } from "./PartTools"
 import { Prose } from "./Markdown"
 import { chipSequence, LINK_MARK, openView, ViewPeek } from "./ViewModal"
 
@@ -115,6 +115,23 @@ const KIND_ICON: Record<ComponentKind, LucideIcon> = {
 
 /** 部品の枠(図・表・一覧・指標のカードなど)。角の丸み・細い枠線・枠の地を、どの部品でも同じにする */
 export const panelClass = "rounded-xl border border-line bg-panel"
+
+const figurePanel = cva(panelClass, {
+  variants: {
+    variant: { chart: "px-4 pt-3 pb-2", lanes: "px-4 py-3" },
+    scroll: { true: "overflow-x-auto" },
+  },
+  defaultVariants: { variant: "lanes" },
+})
+
+export function FigurePanel({ variant, scroll, controls, className, children, ...props }: ComponentProps<"figure"> & VariantProps<typeof figurePanel> & { controls?: ReactNode }) {
+  return (
+    <figure {...props} className={cn(figurePanel({ variant, scroll }), className)}>
+      <FigureBar className={FIGURE_BAR}>{controls}</FigureBar>
+      {children}
+    </figure>
+  )
+}
 
 /** 枠付きのリスト。子(行)の間に罫線を引く。 */
 export function List({ className, ...props }: ComponentProps<"div">) {
@@ -235,13 +252,13 @@ export type Tracks = ReturnType<typeof sharedTracks>
 /** 狭い表の積み方: 1行目に名前と型(と札)、2行目に説明。狭い画面(max-md)と、説明の列が残らない幅の表(data-stacked)で同じ形にする */
 const STACKED = cn(
   "block [&_tbody]:block",
-  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-1.5 [&_tbody:last-child>tr:last-child]:border-b-0 [&_tr[data-section]]:py-1.5",
+  "[&_tr]:flex [&_tr]:flex-wrap [&_tr]:items-baseline [&_tr]:gap-x-3 [&_tr]:gap-y-1 [&_tr]:border-b [&_tr]:border-line [&_tr]:px-4.5 [&_tr]:py-1.5 [&_tbody:last-child>tr:last-child]:border-b-0",
   "[&_td]:border-0 [&_td]:p-0 [&_td:empty]:hidden [&_td:last-child]:basis-full",
   "[&_tr[data-change]_td]:bg-transparent [&_tr[data-change=new]]:bg-new/8 [&_tr[data-change=modified]]:bg-mod/8 [&_tr[data-change=removed]]:bg-err/8",
 )
 const STACKED_MD = cn(
   "max-md:block max-md:[&_tbody]:block",
-  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-1.5 max-md:[&_tbody:last-child>tr:last-child]:border-b-0 max-md:[&_tr[data-section]]:py-1.5",
+  "max-md:[&_tr]:flex max-md:[&_tr]:flex-wrap max-md:[&_tr]:items-baseline max-md:[&_tr]:gap-x-3 max-md:[&_tr]:gap-y-1 max-md:[&_tr]:border-b max-md:[&_tr]:border-line max-md:[&_tr]:px-4.5 max-md:[&_tr]:py-1.5 max-md:[&_tbody:last-child>tr:last-child]:border-b-0",
   "max-md:[&_td]:border-0 max-md:[&_td]:p-0 max-md:[&_td:empty]:hidden max-md:[&_td:last-child]:basis-full",
   "max-md:[&_tr[data-change]_td]:bg-transparent max-md:[&_tr[data-change=new]]:bg-new/8 max-md:[&_tr[data-change=modified]]:bg-mod/8 max-md:[&_tr[data-change=removed]]:bg-err/8",
 )
@@ -254,9 +271,8 @@ const STACKED_MD = cn(
  * (カードは別の要素なので、1つのグリッドには乗せられない)。
  * 列を並べる幅では、行の横線に加えて列の間に縦線を引く(余白だけで列を分けると、説明の長い行で型と説明の境目を目で追えない)。
  * 外枠はカードの枠が兼ねる(表をカードの端まで広げ、枠の中に枠を重ねない)。
- * sections のときは children に区切りごとの tbody を並べる(API の受け取る・返す・エラー。1つの表の中で区切りの帯の行から始める)
  */
-export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sections?: boolean; children: ReactNode }) {
+export function FieldTable({ tracks, children }: { tracks: Tracks; children: ReactNode }) {
   const [stacked, setStacked] = useState(false)
   const { fit } = tracks
   const update = useCallback((width: number) => setStacked(width > 0 && width < fit), [fit])
@@ -266,9 +282,7 @@ export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sec
       <Table
         style={{ "--cols": tracks.tracks } as CSSProperties}
         className={cn(
-          !stacked && "md:[&_td]:py-1 md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents md:[&_td+td]:border-l md:[&_tr[data-section]>td]:py-1.5",
-          // 区切りの帯の行(受け取る・返す 201 など)。列をまたいで1本の帯にし、地の色で区切りの始まりを示す
-          "[&_tr[data-section]]:bg-soft [&_tr[data-section]>td]:col-span-full [&_tr[data-section]>td]:bg-soft",
+          !stacked && "md:[&_td]:py-1 md:block md:[&_tbody]:grid md:[&_tbody]:grid-cols-(--cols) md:[&_tr]:contents md:[&_td+td]:border-l",
           // 区切りの最後の行の下の線は残し(次の帯との境)、表の最後の行だけ引かない(カードの枠と重なる)
           "[&_tbody:last-child>tr:last-child>td]:border-b-0",
           // 変わった行は、名前の横のピルと行の地の色で示す(行の左に色の縦線を引くと、生成 AI の UI に典型的な片側の縁取りになる)。
@@ -282,7 +296,7 @@ export function FieldTable({ tracks, sections, children }: { tracks: Tracks; sec
           stacked ? STACKED : STACKED_MD,
         )}
       >
-        {sections ? children : <TableBody>{children}</TableBody>}
+        <TableBody>{children}</TableBody>
       </Table>
     </div>
   )
@@ -302,6 +316,14 @@ export function FieldType({ children }: { children: string }) {
   return <code className="text-muted-foreground">{breakable(children)}</code>
 }
 
+export const nullText = (v: boolean | undefined) => (v ? "NULL" : "NOT NULL")
+
+export function fieldNameWidth(name: string, previous: string | undefined, depth: number) {
+  const head = depth ? depth * INDENT + textWidth("└", FONT.sm, 400) + rem(0.375) : 0
+  const lead = previous && previous !== name ? textWidth(previous, FONT.sm, 400, true) + rem(0.5) + textWidth("→", FONT.sm, 400) : 0
+  return head + lead + textWidth(name, FONT.sm, 500, true)
+}
+
 type Nested = { name: string; fields?: Nested[] }
 
 /** 入れ子の1段ぶんの字下げ。名前の前の開閉ボタンの幅と同じにして、子の名前が親の名前の頭に揃うようにする */
@@ -311,11 +333,20 @@ const INDENT = 18
  * 入れ子のフィールドを、字下げした行の並びに開く。畳まない(中身は全部、最初から読めるように)。
  * row には各行の要素を返させ、最初のセルに name(字下げと名前)を置かせる。
  */
-export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; row: (f: T, name: ReactNode, path: string) => ReactNode; lead?: (f: T) => ReactNode }) {
+export function FieldTree<T extends Nested>({
+  items,
+  row,
+  previousName,
+}: {
+  items: T[]
+  row: (f: T, name: ReactNode, path: string) => ReactNode
+  previousName: (f: T) => string | undefined
+}) {
   const out: ReactNode[] = []
   const walk = (fs: T[], depth: number, prefix: string) =>
     fs.forEach((f) => {
       const path = prefix + f.name
+      const old = previousName(f)
       const name = (
         // 字下げは余白で付ける(空の要素を置くと、行の文字のベースラインがずれる)。子の行は親の名前の下から始まる印を付ける
         <span className="inline-flex min-w-0 items-center" style={{ paddingLeft: depth * INDENT }}>
@@ -324,7 +355,14 @@ export function FieldTree<T extends Nested>({ items, row, lead }: { items: T[]; 
               └
             </span>
           )}
-          {lead?.(f)}
+          {old && old !== f.name && (
+            <span data-renamed-from className="mr-1 inline-flex max-w-full items-center gap-1 font-mono">
+              <del className="min-w-0 text-muted-foreground decoration-muted-foreground">{breakable(old)}</del>
+              <span aria-hidden="true" className="text-faint">
+                →
+              </span>
+            </span>
+          )}
           <FieldName>{f.name}</FieldName>
         </span>
       )

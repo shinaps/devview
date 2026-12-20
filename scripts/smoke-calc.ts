@@ -76,11 +76,12 @@ export function calcSchemaChecks(fail) {
   if (shown(evalCalc(c).values, "週の投稿数") !== want.週の投稿数) fail("前提の上書きをやめても結果が元に戻らない")
   // 書き間違い
   const bad: [string, string, boolean?][] = [
+    ["```calc\nA = 1件 | 実測\n```", "結果を求める式", true],
     ["```calc\nA = 1件 | 実測\nB = A + C | 件\n```", "「C」は、前提にも式にもありません", true],
     ["```calc\nA = 1件 | 実測\nB = C + A | 件\nC = B × 2 | 件\n```", "輪になっています", true],
-    ["```calc\nA = 1件 | 実測\nB = A × 2\n```", "単位がありません", false],
-    ["```calc\nA = 1 | 実測\nB = A × 2 | 件\n```", "単位がありません", false],
-    ["```calc\nA = 1件\nB = A × 2 | 件\n```", "出どころ", false],
+    ["```calc\nA = 1件 | 実測\nB = A × 2\n```", "単位がありません", true],
+    ["```calc\nA = 1 | 実測\nB = A × 2 | 件\n```", "単位がありません", true],
+    ["```calc\nA = 1件\nB = A × 2 | 件\n```", "出どころ", true],
     ["```calc\nA = 2 KB | 実測\nB = 3件 | 実測\nC = A + B | KB\n```", "バイトの単位", false],
     ["```calc\nA = 1件 | 実測\nB = A × 2 | GB\n```", "合いません", false],
     ["```calc\nA = 1件・2件 | 仮定\nB = 3件・4件 | 仮定\nC = A + B | 件\n```", "1つだけ", true],
@@ -122,6 +123,10 @@ export async function checkCalc({ browser, dir, failures, until, cliAny }) {
     }
     const result = (name, i = 0) => calc.locator(`[data-calc-result="${name}"]`).nth(i).innerText()
     if ((await result("週の投稿数")) !== "2万件" || (await result("週の投稿数", 1)) !== "10万件") fail(`${scheme}: 試算の結果が場合ごとの列に出ない(${await result("週の投稿数")})`)
+    const formula = calc.locator("[data-calc-filled]").first()
+    if (await formula.isVisible()) fail("試算の初期表示で式が結果に混ざる")
+    await calc.locator("[data-calc-toggle]").click()
+    if (!(await formula.isVisible())) fail("計算式を表示しても値を入れた式が出ない")
     // 式は本文の字の1行で組み、割り算は分数に積まず ÷、掛け算は ×(分数は行の高さを式ごとにばらつかせる)
     const typeset = await calc.evaluate((e) => ({
       stacked: e.querySelectorAll("math, mfrac").length,

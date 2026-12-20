@@ -333,7 +333,7 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
   const at = `文書 ${b.line} 行目`
   const row = (k: number, message: string) => out.push({ path: `文書 ${b.line + k + 1} 行目`, message })
   if (b.type === "gantt") {
-    if (!b.gantt.tasks.length) out.push({ path: at, message: "```gantt の中に「名前 | 開始 | 期間か終了 | 担当 | 状態」の行を書いてください" })
+    if (!b.gantt.tasks.length) out.push({ error: true, path: at, message: "```gantt の中に「名前 | 開始 | 期間か終了 | 担当 | 状態」の行を書いてください" })
     b.gantt.bad.forEach((k) =>
       row(k, "ガントの行は「名前 | 開始 | 期間か終了 | 担当 | 状態」、マイルストーンは「◆ 名前 | 日付」、まとまりは「section 名前」、今日の線は「today 日付」の形で書いてください"),
     )
@@ -358,7 +358,7 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
     })
   }
   if (b.type === "journey") {
-    if (!b.journey.steps.length) out.push({ path: at, message: "```journey の中に「section 段階」と「行動 | 満足度(1〜5) | 人」の行を書いてください" })
+    if (!b.journey.steps.length) out.push({ error: true, path: at, message: "```journey の中に「section 段階」と「行動 | 満足度(1〜5) | 人」の行を書いてください" })
     b.journey.bad.forEach((k) => row(k, "ジャーニーの行は「行動 | 満足度 | 人, 人」の形で、満足度は 1〜5 の数(1.8 のような小数も可)で書いてください(段階は「section 名前」)"))
     // 段階のない行動は、名前のない段階の帯の下に描かれる。段階を1つも書かない囲みも同じ(どこまでが1つの段階か読めない)
     const loose = b.journey.steps.filter((s) => !s.section)
@@ -371,10 +371,15 @@ export function laneWarnings(b: LaneBlock): LaneWarning[] {
   if (b.type === "gitgraph") {
     b.git.bad.forEach((k) => row(k, "ブランチ図の行は commit 説明 | タグ・branch 名前・checkout 名前・merge 名前 | タグ・cherry-pick 説明・tag 名前 のどれかで書いてください"))
     const r = gitCommits(b.git)
-    if (!r.commits.length) out.push({ path: at, message: "```gitgraph の中に commit の行を書いてください" })
+    if (!r.commits.length) out.push({ error: true, path: at, message: "```gitgraph の中に commit の行を書いてください" })
     // 説明のないコミットは、点だけで文のない空の行になる(マージ・cherry-pick は何をしたかを描くので、commit だけ)
     const blank = b.git.ops.filter((o) => o.op === "commit" && !o.arg)
-    if (blank.length) row(blank[0].k, `説明のない commit が ${blank.length} つあり、図では文のない空の行になります。「commit 何をしたか」と説明を書いてください`)
+    if (blank.length)
+      out.push({
+        error: true,
+        path: `文書 ${b.line + blank[0].k + 1} 行目`,
+        message: `説明のない commit が ${blank.length} つあり、図では文のない空の行になります。「commit 何をしたか」と説明を書いてください`,
+      })
     r.problems.forEach((p) => row(p.k, p.message))
   }
   if (b.unknown.length) out.push({ path: at, message: `\`\`\`${b.type} の後ろの ${b.unknown.map((w) => `"${w}"`).join("・")} は読めません(後ろには何も書きません)` })

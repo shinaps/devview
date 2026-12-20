@@ -3,7 +3,7 @@ import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
 import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
-import { IndexColumns } from "./Data"
+import { IndexColumns, compositeBefore, tableChange, keyText } from "./Data"
 import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { useOrient, useZoomFrameHeight } from "../lib/overlay"
 import { type Aim, readCost } from "../lib/fit"
@@ -142,14 +142,6 @@ function sides(c: Column, table?: Table["change"]) {
 }
 
 const keysOf = (c: Column) => [...columnKeys(c), ...(columnRef(c) ? ["FK"] : [])]
-/**
- * 箱に出す印。複合主キーの PK には「(複合)」を添え、1列だけで一意だと読み違えないようにする。
- * 変わったかの比べには付けない元の印を使う(複合かどうかで、変わっていない PK が光らないように)
- */
-const keyLabel = (k: string, composite: boolean) => (k === "PK" && composite ? "PK(複合)" : k)
-/** 左右に分けた箱の、変更前の主キーが複合か(変更前に主キーだった列が2つ以上) */
-const compositeBefore = (t: Table) => t.change !== "new" && t.columns.filter((c) => c.change !== "new" && columnKeys({ ...c, ...c.before }).includes("PK")).length > 1
-
 /** 説明の文字を、実際に描くのと同じ組み方・幅で置いて、高さを測る */
 function measureText(text: string, width: number, className: string) {
   const el = document.createElement("div")
@@ -209,7 +201,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
         (store ? ICON : 0) +
         textWidth(t.name, FONT.base, 600) +
         (store ? GAP + textWidth(store, FONT.fine, 400) : 0) +
-        (shownChange(t) ? pillWidth(shownChange(t)!) + GAP : 0)
+        (tableChange(t) ? pillWidth(tableChange(t)!) + GAP : 0)
       const info = (w: number) => Math.min(DESC_MAX, Math.max(w, 0)) + PAD * 2
       let keyW: number, nameW: number, w: number, descX: number
       let sp: Split | undefined = undefined
@@ -224,7 +216,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
               ? textWidth(
                   d.keys
                     .split(" ")
-                    .map((k) => keyLabel(k, composite))
+                    .map((k) => keyText(k, composite))
                     .join(" "),
                   FONT.fine,
                   600,
@@ -255,7 +247,7 @@ async function layout(tables: Table[], rels: Rel[], aim: Plan, stores: Map<strin
             keysOf(c).length
               ? textWidth(
                   keysOf(c)
-                    .map((k) => keyLabel(k, composite))
+                    .map((k) => keyText(k, composite))
                     .join(" "),
                   FONT.fine,
                   600,
@@ -885,16 +877,10 @@ function ColumnDesc({ c, x }: { c: Column; x: number }) {
  */
 type Hover = string | null
 
-/**
- * 見出しのピルの変更の区分。テーブルに書いた区分がなくても、列が1つでも変わっていれば「変更」にする(列を改名しただけのテーブルにも付け、
- * 列を変えたテーブルどうしでピルの付き方をそろえる)
- */
-const shownChange = (t: Table): ChangeKind | undefined => t.change ?? (t.columns.some((c) => c.change) ? "modified" : undefined)
-
 function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boolean; onHover: (h: Hover) => void }) {
   const thumb = useZoomFrameHeight() === null
   const { t } = b
-  const tc = shownChange(t)
+  const tc = tableChange(t)
   const { model } = useSpecData()
   const composite = primaryKey(t).length > 1
   return (
@@ -994,7 +980,7 @@ function TableBox({ b, dim, many, onHover }: { b: Box; dim: boolean; many: boole
                 {b.keyW > 0 && (
                   <span data-keys className="flex-none text-fine font-semibold text-muted-foreground" style={{ width: b.keyW }}>
                     {keysOf(c)
-                      .map((k) => keyLabel(k, composite))
+                      .map((k) => keyText(k, composite))
                       .join(" ")}
                   </span>
                 )}
@@ -1038,7 +1024,7 @@ function SplitRows({ t, s, descX }: { t: Table; s: Split; descX: number }) {
           <Fragment key={i}>
             {i > 0 && " "}
             <span data-changed={hit ? a : undefined} className={cn(hit && WORD[kind])}>
-              {a === "keys" ? keyLabel(w, composite[side]) : w}
+              {a === "keys" ? keyText(w, composite[side]) : w}
             </span>
           </Fragment>
         )

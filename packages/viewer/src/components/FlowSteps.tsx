@@ -1,4 +1,4 @@
-import { flowPlayback, labelOnly } from "../lib/flowPlayback"
+import { flowPlayback } from "../lib/flowPlayback"
 import { attachIds, CHANGE_LABEL, stepNumber, zonesOf, type Flow, type Spec } from "@shinaps/devview-schema"
 import { ArrowRight, ChevronLeft, ChevronRight, CornerDownLeft, IterationCw, Pause, Play } from "lucide-react"
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
@@ -418,10 +418,6 @@ export function FlowSteps({ flow }: { flow: Flow }) {
             <PlayerButton label="前へ" onClick={() => move(-1)}>
               <ChevronLeft aria-hidden="true" />
             </PlayerButton>
-            {/* 吹き出しを出さない場面は、吹き出しの読み上げ(aria-live)の代わりに、いまの手順をここで読み上げる */}
-            <span data-step-live className="sr-only" aria-live="polite">
-              {pos !== null && labelOnly(flow.steps, scenes[pos]) ? `${nums[scenes[pos][0]]} ${flow.steps[scenes[pos][0]].label}` : ""}
-            </span>
             <PlayerButton label={playing ? "止める" : "再生"} onClick={toggle}>
               {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
             </PlayerButton>
@@ -547,16 +543,15 @@ function Stage({
   const route = useMemo(
     () => ({
       // 手順の説明(must の理由の文も)は、ラベルに指を置いたときに吹き出しで出す(tip)。再生しないと読めないままにしない
-      steps: drawn.slice(stage.a, stage.b).map((s) => ({ ...s, tip: s.say ? plain(s.say) : undefined })),
+      steps: drawn.slice(stage.a, stage.b).map((s) => ({ ...s, tip: plain(s.say) })),
       nums: stage.nums,
       edges: stage.edges,
       order: stage.order,
       active: here?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならそのコンポーネント)に付ける
-      bubble:
-        here && !labelOnly(flow.steps, here)
-          ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> }
-          : undefined,
+      bubble: here
+        ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> }
+        : undefined,
     }),
     [flow, drawn, par, stage, here, pos],
   )
@@ -688,7 +683,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
             </span>
           )}
         </span>
-        {s.say && <Markdown text={s.say} inline />}
+        <Markdown text={s.say} inline />
         {/* 添付した図は再生中も印だけを出す(自動で開くと再生が止まり、流れを追えなくなる) */}
         {attachIds(s).length > 0 && (
           <span data-bubble-attach className="flex flex-wrap gap-1">

@@ -11,7 +11,7 @@ test("選択肢ごとにカードを独立して描き、同じ手順図は実�
       feature: { id: "test", title: "手順" },
       components: [{ id: "api", kind: "worker", name: "API" }],
       stories: ["US-1", "US-2"].map((id) => ({ id, who: "利用者", want: "登録する", refs: ["F-1"] })),
-      flows: [{ id: "F-1", title: "登録", participants: ["api"], steps: [{ from: "api", to: "api", label: "確かめる" }] }],
+      flows: [{ id: "F-1", title: "登録", participants: ["api"], steps: [{ from: "api", to: "api", label: "確かめる", say: "登録前に入力内容を検証します。" }] }],
     }),
   )
   const blocks = parseDoc(

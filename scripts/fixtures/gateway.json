@@ -111,7 +111,9 @@
           "desc": "金額"
         }
       ],
+      "requestExample": {"amount": 1800},
       "response": {
+        "example": {"id": "pay_42"},
         "status": "201",
         "fields": [
           {
@@ -152,7 +154,9 @@
           "desc": "支払いの ID"
         }
       ],
+      "requestExample": {"payment_id": "pay_42"},
       "response": {
+        "example": {"id": "refund_42"},
         "status": "201",
         "fields": [
           {
@@ -199,7 +203,9 @@
           "desc": "支払いの ID"
         }
       ],
+      "requestExample": {"payment_id": "pay_42"},
       "response": {
+        "noBody": true,
         "status": "202",
         "fields": []
       }
@@ -231,14 +237,16 @@
           "from": "core",
           "to": "gateway",
           "label": "支払いの ID",
-          "type": "return"
+          "type": "return",
+          "say": "作成した支払いを後続の照会で特定できます。"
         },
         {
           "from": "gateway",
           "to": "merchant",
           "label": "201",
           "type": "return",
-          "change": "new"
+          "change": "new",
+          "say": "支払いの作成が完了したことを呼び出し元に伝えます。"
         },
         {
           "from": "core",

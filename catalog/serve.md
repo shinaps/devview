@@ -13,10 +13,10 @@
   ],
   "flows":[
     {"id":"F-1","title":"保存から表示更新まで","participants":["disk","server","browser"],"steps":[
-      {"from":"disk","to":"server","label":"ファイルの変更を通知"},
-      {"from":"server","to":"browser","label":"変更を通知","type":"async"},
-      {"from":"browser","to":"server","label":"表示中の文書を要求"},
-      {"from":"server","to":"browser","label":"一覧と本文を返す","type":"return"}
+      {"from":"disk","to":"server","label":"ファイルの変更を通知","say":"保存された文書を検査し直します。"},
+      {"from":"server","to":"browser","label":"変更を通知","say":"ブラウザに再読み込みのきっかけを送ります。","type":"async"},
+      {"from":"browser","to":"server","label":"表示中の文書を要求","say":"いま開いている文書の最新版を取得します。"},
+      {"from":"server","to":"browser","label":"一覧と本文を返す","say":"選択中の文書を保ったまま表示を更新できます。","type":"return"}
     ]}
   ]
 }

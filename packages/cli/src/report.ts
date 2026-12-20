@@ -1,5 +1,5 @@
 import type { Report, DrawReport } from "@shinaps/devview-schema"
-import { SERIES_COLORS } from "@shinaps/devview-schema/basics"
+import { hasSeriesUnit, SERIES_COLORS } from "@shinaps/devview-schema/basics"
 import type { Panel, RenderInput } from "./render-types.js"
 function text(value: unknown) {
   if (typeof value !== "string" || !value.trim()) throw new TypeError("空のラベルは使えません")
@@ -11,6 +11,7 @@ function block(panel: Panel, line: number): Report["blocks"][number] {
     case "chart": {
       const { series, rows, x = "" } = panel.data
       if (!series.length || rows.length < 2) throw new TypeError("chart には系列と2行以上の値が必要です")
+      if (!Array.from(series, text).every(hasSeriesUnit)) throw new TypeError("chart の各系列に「注文数(件)」のように名前と単位を指定してください")
       const points = Array.from(rows, ({ at, values }) => {
         const point = Array.from(values)
         if (point.length !== series.length || !point.some(Number.isFinite) || point.some((v) => v !== null && !Number.isFinite(v)))

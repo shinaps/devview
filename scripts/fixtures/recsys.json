@@ -50,10 +50,10 @@
       "title": "リアルタイムの特徴量",
       "participants": ["app", "events", "stream", "onlinefs", "dwh"],
       "steps": [
-        { "from": "app", "to": "events", "label": "再生・スキップを送る", "type": "async" },
-        { "from": "events", "to": "stream", "label": "出来事を流す", "type": "async" },
+        { "from": "app", "to": "events", "label": "再生・スキップを送る", "type": "async" , "say": "視聴を続けたかどうかを推薦の手掛かりにします。"},
+        { "from": "events", "to": "stream", "label": "出来事を流す", "type": "async" , "say": "後続処理が再生を待たせずに履歴を取り込めます。"},
         { "from": "stream", "to": "onlinefs", "label": "直近20件の視聴を更新", "must": true, "say": "見終わった作品をすぐ候補から外し、続きものを上げるため、日次を待たずに数秒で書きます。ここが遅れると、見たばかりの作品が並びます。" },
-        { "from": "events", "to": "dwh", "label": "生の記録を貯める", "type": "async" }
+        { "from": "events", "to": "dwh", "label": "生の記録を貯める", "type": "async" , "say": "特徴量の計算をやり直せるよう元の記録を残します。"}
       ]
     },
     {
@@ -61,12 +61,12 @@
       "title": "日次の特徴量と週次の学習",
       "participants": ["dwh", "batch", "onlinefs", "train", "registry"],
       "steps": [
-        { "from": "batch", "to": "dwh", "label": "前日までの履歴を読む" },
-        { "from": "batch", "to": "onlinefs", "label": "好み・人気度を書き戻す" },
+        { "from": "batch", "to": "dwh", "label": "前日までの履歴を読む" , "say": "集計期間をそろえて視聴傾向を比べます。"},
+        { "from": "batch", "to": "onlinefs", "label": "好み・人気度を書き戻す" , "say": "配信時に履歴を集計し直さずに済むようにします。"},
         { "from": "batch", "to": "dwh", "label": "その日の特徴量を残す", "must": true, "say": "学習では、各視聴の時点で推論が見ていた特徴量だけを使います。後から作った値を混ぜると、オフラインでは良く見えて本番で外れます。" },
-        { "from": "train", "to": "dwh", "label": "学習データを読む" },
+        { "from": "train", "to": "dwh", "label": "学習データを読む" , "say": "視聴履歴から推薦の順位を学びます。"},
         { "from": "train", "to": "train", "label": "オフライン評価", "must": true, "say": "直近1週間を学習に使わずに取っておき、今の本番モデルより NDCG@10 が下がった版は登録しません。" },
-        { "from": "train", "to": "registry", "label": "合格した版を登録" }
+        { "from": "train", "to": "registry", "label": "合格した版を登録" , "say": "評価を通ったモデルだけを配信候補にします。"}
       ]
     },
     {
@@ -74,12 +74,12 @@
       "title": "オンライン推論",
       "participants": ["app", "reco", "abconf", "onlinefs", "model", "popular"],
       "steps": [
-        { "from": "app", "to": "reco", "label": "ホームのおすすめを取る" },
-        { "from": "reco", "to": "abconf", "label": "利用者の群を引く" },
-        { "from": "reco", "to": "onlinefs", "label": "特徴量を読む" },
+        { "from": "app", "to": "reco", "label": "ホームのおすすめを取る" , "say": "ホームを開いた利用者に合わせた候補を求めます。"},
+        { "from": "reco", "to": "abconf", "label": "利用者の群を引く" , "say": "実験の割り当てに従って使うモデルを選びます。"},
+        { "from": "reco", "to": "onlinefs", "label": "特徴量を読む" , "say": "好みや人気度を順位の計算に使います。"},
         { "from": "reco", "to": "model", "label": "候補500件を採点", "must": true, "say": "時間の上限は 80ms です。超えたら待たずに人気順の一覧を返し、ホームが空にならないようにします。" },
-        { "from": "reco", "to": "popular", "label": "上限を超えたら人気順を読む" },
-        { "from": "reco", "to": "app", "label": "並べた30件", "type": "return" }
+        { "from": "reco", "to": "popular", "label": "上限を超えたら人気順を読む" , "say": "計算が間に合わなくてもホームを表示できるようにします。"},
+        { "from": "reco", "to": "app", "label": "並べた30件", "type": "return" , "say": "上位の候補を画面で表示する順に返します。"}
       ]
     }
   ],

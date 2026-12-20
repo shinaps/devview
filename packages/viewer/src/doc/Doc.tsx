@@ -532,6 +532,7 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
     case "compare":
       return (
         <Part name="compare" label="前後の比較" className={cn("@container/compare", NO_WIDE)}>
+          <p className="mb-3 text-sm font-medium">{b.condition}</p>
           <Compare heads={b.heads} parts={b.parts} block={nested} />
         </Part>
       )

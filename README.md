@@ -78,6 +78,12 @@ GitHub の Feature Preview で Pull Request Artifacts を有効にし、Artifact
 
 ## CLI で文書を作る
 
+版をまたぐ入力の互換性は保証しません。既存資料を再生成するときも、新版の `devview check` が示す箇所を直してから書き出してください。エラーがあると通常の HTML・画像の書き出しも止まります。以前に書き出した単体 HTML はそのまま開けます。
+
+- API は送信・応答それぞれに本文例を指定します。本文がない場合は送信側に `requestNoBody: true`、応答側に `response.noBody: true` を指定します。イベントでは送信・応答の組を省き、受け手の `consumers` とペイロードの例 `payloadExample` を指定します。
+- 手順図は各手順の `say` に目的や結果を、前後の比較は `compare 変更前 | 変更後 | 同じ写真を1枚送信` の最後の欄に比較条件を書きます。
+- グラフは画像生成ライブラリも含め、各系列に `売上(万円)` のように単位を書きます。試算では前提の出どころと、前提・式の単位を明記します。
+
 固定版では `~/.local/bin` を PATH に加えます。画像の書き出しには Chrome が必要です。
 
 `.devview/review.md` に Markdown を書き、図表にデータが必要な場合は `.devview/review.json` に用意します。[部品の書き方と表示例](catalog/parts.md)を参照してください。

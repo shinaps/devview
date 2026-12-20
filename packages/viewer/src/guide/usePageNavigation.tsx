@@ -1,7 +1,7 @@
 import { Toc } from "@/components/Shell"
 import { Fragment } from "react"
 import type { DocHeading, Guide } from "@shinaps/devview-schema"
-import { ArrowLeft, ArrowRight, Search } from "lucide-react"
+import { ArrowLeft, ArrowRight, Blocks, Search } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useReducer } from "react"
 import { pageLink, NavLabel } from "@/components/ReaderFrame"
 import { buttonVariants } from "@/components/ui/button"
@@ -49,30 +49,49 @@ const current = () => {
 }
 
 function Sidebar({ guide, active, heads }: { guide: Guide; active?: string; heads?: DocHeading[] }) {
-  const groups = new Map<string, string[][]>()
-  for (const entry of [...guide.pages, ...guide.items]) {
-    const group = entry.group ?? ""
-    if (!groups.has(group)) groups.set(group, [])
-    groups.get(group)!.push([entry.key, "name" in entry ? entry.name : entry.title])
+  const gallery = guide.pages.find((p) => p.gallery)
+  // ガイドの章と部品の分類は同名でも別の階層。部品一覧へのリンク自体を分類の親にする。
+  const sections = (entries: (Guide["pages"][number] | Guide["items"][number])[], nested = false) => {
+    const groups = new Map<string, typeof entries>()
+    for (const entry of entries) {
+      const group = entry.group ?? ""
+      if (!groups.has(group)) groups.set(group, [])
+      groups.get(group)!.push(entry)
+    }
+    const Heading = nested ? "h3" : "h2"
+    return Array.from(groups, ([name, items]) => (
+      <section key={name}>
+        {name && <Heading className={nested ? "mb-1 px-0.5 text-xs font-semibold text-ink" : "mb-1.5 px-3 text-sm font-semibold"}>{name}</Heading>}
+        {items.map((entry) => (
+          <Fragment key={entry.key}>
+            <a data-guide href={partURL(entry.key)} aria-current={entry.key === active ? "page" : undefined} className={pageLink}>
+              <NavLabel text={"name" in entry ? entry.name : entry.title} />
+            </a>
+            {heads?.length && entry.key === active ? <Toc heads={heads} nested /> : null}
+          </Fragment>
+        ))}
+      </section>
+    ))
   }
-  const link = (part: string, children: string) => (
-    <a key={part} data-guide href={partURL(part)} aria-current={part === active ? "page" : undefined} className={pageLink}>
-      <NavLabel text={children} />
-    </a>
-  )
   return (
     <nav aria-label="ガイド" className="space-y-6 pb-12">
-      {Array.from(groups, ([name, entries]) => (
-        <section key={name}>
-          {name && <h2 className="mb-1.5 px-3 text-sm font-semibold">{name}</h2>}
-          {entries.map(([key, title]) => (
-            <Fragment key={key}>
-              {link(key, title)}
-              {heads?.length && key === active ? <Toc heads={heads} nested /> : null}
-            </Fragment>
-          ))}
+      {sections(guide.pages.filter((p) => !p.gallery))}
+      {gallery && (
+        <section className="border-t border-line">
+          <h2 className="sticky top-0 z-10 bg-bg py-2 max-lg:static">
+            <a
+              data-guide
+              href={partURL(gallery.key)}
+              aria-current={gallery.key === active ? "page" : undefined}
+              className="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-semibold hover:bg-hover aria-[current=page]:bg-soft"
+            >
+              <Blocks className="size-4 shrink-0" aria-hidden />
+              <NavLabel text={gallery.title} />
+            </a>
+          </h2>
+          <div className="ml-5 space-y-5 border-l border-line pl-2 [&_a]:scroll-mt-16">{sections(guide.items, true)}</div>
         </section>
-      ))}
+      )}
     </nav>
   )
 }

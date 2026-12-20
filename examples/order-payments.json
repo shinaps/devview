@@ -176,7 +176,9 @@
           "desc": "カード会社のトークン。カード番号は送らない。"
         }
       ],
+      "requestExample": {"orderId": "ord_42", "amount": 1800, "paymentMethod": "card"},
       "response": {
+        "example": {"paymentId": "pay_42", "status": "paid"},
         "status": "200",
         "fields": [
           {
@@ -214,6 +216,7 @@
         "pay-worker"
       ],
       "change": "new",
+      "payloadExample": {"orderId": "ord_42", "shippedAt": "2026-12-08T09:00:00Z"},
       "fields": [
         {
           "name": "orderId",

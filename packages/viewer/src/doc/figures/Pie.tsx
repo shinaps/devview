@@ -1,9 +1,7 @@
-import { panelClass } from "../../components/parts"
+import { FigurePanel } from "../../components/parts"
 import { pieSlices, type Figure } from "@shinaps/devview-schema"
-import { FIGURE_BAR, FigureBar } from "@/components/PartTools"
 import { useRef, useState } from "react"
 import { useOverlayHeight } from "@/lib/overlay"
-import { cn } from "@/lib/utils"
 import { FONT, rem, useFontsVersion, useBoxWidth } from "../../lib/measure"
 import { color, LINE, Lines, NEUTRAL, ValueTable, withUnit, wrapLabel } from "./common"
 
@@ -167,8 +165,7 @@ export function Pie({ f }: { f: P }) {
     return `M${x0},${y0}A${rr},${rr} 0 ${big} 1 ${x1},${y1}L${i1},${j1}A${hole},${hole} 0 ${big} 0 ${i0},${j0}Z`
   }
   return (
-    <figure data-figure="pie" data-pie-total={total} className={cn(panelClass, "px-4 pt-3 pb-2")}>
-      <FigureBar className={FIGURE_BAR} />
+    <FigurePanel data-figure="pie" data-pie-total={total} variant="chart">
       {/* 見出しは折れ線の頭と同じ形・大きさ(「単位 万円」と何の値か)にそろえる */}
       {(f.title || (f.unit && !f.percent)) && (
         <div data-pie-title className="mb-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
@@ -239,6 +236,6 @@ export function Pie({ f }: { f: P }) {
         head={["区切り", "値", "割合"]}
         rows={parts.map((p) => [p.title, withUnit(p.value, f.percent ? "%" : f.unit), pct(p.value / total)])}
       />
-    </figure>
+    </FigurePanel>
   )
 }

@@ -1,8 +1,7 @@
 import { seriesColor } from "../lib/seriesColors"
 import type { Span } from "@shinaps/devview-schema"
 import { useMemo, useRef } from "react"
-import { FigureBar, FIGURE_BAR } from "@/components/PartTools"
-import { panelClass } from "@/components/parts"
+import { FigurePanel } from "@/components/parts"
 import { Button } from "@/components/ui/button"
 import { fmt, ticks } from "@shinaps/devview-schema/chart-scale"
 import { traceTiming } from "@/lib/trace"
@@ -64,9 +63,12 @@ export function Trace({ spans, showBreakdown, setBreakdown }: { spans: Span[]; s
   const breakdown = controls && showBreakdown
   const ordered = breakdown ? rows.filter((row) => !nested || row.parent || row.self > 0 || !row.total).toSorted((a, b) => (nested ? a.root - b.root : 0) || b.self - a.self) : rows
   return (
-    <figure data-trace data-capture-live={breakdown || undefined} className={cn(panelClass, "@container/trace px-4 py-3")}>
-      <FigureBar className={FIGURE_BAR}>
-        {controls && (
+    <FigurePanel
+      data-trace
+      data-capture-live={breakdown || undefined}
+      className="@container/trace"
+      controls={
+        controls && (
           <div data-capture-hide role="group" aria-label="トレースの表示" className="inline-flex flex-wrap gap-1 rounded-lg bg-soft p-0.5 print:hidden">
             {["時間軸", "内訳"].map((label, i) => (
               <Button
@@ -81,8 +83,9 @@ export function Trace({ spans, showBreakdown, setBreakdown }: { spans: Span[]; s
               </Button>
             ))}
           </div>
-        )}
-      </FigureBar>
+        )
+      }
+    >
       <div className="grid grid-cols-[fit-content(38%)_minmax(0,1fr)_max-content_max-content] items-center gap-x-4 text-sm tabular-nums @max-[35rem]/trace:grid-cols-[minmax(0,1fr)_max-content_max-content] @max-[35rem]/trace:gap-x-2">
         <div className="contents text-fine text-muted-foreground">
           <span className="@max-[35rem]/trace:hidden">処理</span>
@@ -138,6 +141,6 @@ export function Trace({ spans, showBreakdown, setBreakdown }: { spans: Span[]; s
       </div>
       {timing.invalid && <p className="mt-2 text-xs text-err">親区間の範囲を超える処理があります。</p>}
       {breakdown && timing.parallel && <p className="mt-2 text-xs text-muted-foreground">並行する時間は各処理に含めています。</p>}
-    </figure>
+    </FigurePanel>
   )
 }
