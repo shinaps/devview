@@ -101,7 +101,11 @@ function Preview(props: Props) {
   const [source, show] = useState(false)
   const [run, setRun] = useState(0)
   return (
-    <div data-capture-live="" className="mb-5 rounded-lg border border-line bg-panel">
+    <div
+      data-capture-live=""
+      data-live-idle={!run && !source ? "" : undefined}
+      className="mb-5 rounded-lg border border-line bg-panel [&[data-live-idle]+[data-live-idle]>p]:hidden"
+    >
       <div className="flex flex-wrap items-center gap-1 px-3 py-2 text-sm">
         <strong className="mr-auto">{props.label}</strong>
         <span className="contents" data-capture-hide="">
