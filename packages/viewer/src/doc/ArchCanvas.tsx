@@ -699,10 +699,12 @@ function labelLines(text: string): string[] {
   const avail = Math.max(NOTE_MIN, ...lines.filter((l) => STEP_HEAD.test(l)).map(lineWidth))
   return lines.flatMap((l) => (STEP_HEAD.test(l) || lines.length === 1 ? [l] : wrapLines(l, FONT.sm, 500, avail)))
 }
-/** ラベルの箱の大きさ。手順ごとの箱を縦に積み、箱の高さは行の数の分なので、全体の高さは行の数だけ */
+// 同じ接続を再び使う手順は、説明の折り返しと区別できるよう番号の間だけ空ける。
+const STEP_GAP = rem(0.75)
 function labelSize(text: string) {
   const lines = labelLines(text)
-  return { w: Math.max(...lines.map(lineWidth)) + LABEL_PAD_X, h: lines.length * LABEL_H }
+  const gaps = lines.filter((l, i) => i > 0 && STEP_HEAD.test(l)).length
+  return { w: Math.max(...lines.map(lineWidth)) + LABEL_PAD_X, h: lines.length * LABEL_H + gaps * STEP_GAP }
 }
 
 /* ---------- 線の整形 ---------- */
@@ -866,7 +868,9 @@ function placeLabels(
     // すぐ追える(行き先のそばに置くと、行き先に集まる線のどれのラベルか分からない)。uniqueParts は区間の中を行き先側から並べるので、その順も逆にする
     const start = fromStart(i)
     const parts = start ? own.flatMap((s) => uniqueParts(s, others).reverse()) : [...own].reverse().flatMap((s) => uniqueParts(s, others))
-    // 線の上に載せる候補を先に、線の脇に置く候補を後に試す
+    // 1行の手順は、線を左右に残して読める横区間の中央を優先する。
+    // 曲がる前の縦線の脇に置くと、折れた先の長い横線がどの手順か追いにくい。
+    const centered: Rect[] = []
     const onLine: Rect[] = []
     const beside: Rect[] = []
     // 手順のラベルは区間ごとに(線の上 → 脇の順で)試し、出発点に近い区間の脇を、遠い区間の線の上より先にする。線の上だけを先に全部試すと、
@@ -883,6 +887,7 @@ function placeLabels(
       const along = (t: number) => (horiz ? p.a.x + dir * (4 + usable * t) : p.a.y + dir * (4 + usable * t))
       const ts = start ? [0.15, 0.3, 0.5, 0.7, 0.85] : [0.5, 0.3, 0.7, 0.15, 0.85]
       if (horiz && usable >= w + 8) {
+        if (start && h === LABEL_H && usable >= w + 24) centered.push({ x: (p.a.x + p.b.x - w) / 2, y: p.a.y - h / 2, w, h })
         for (const t of ts) {
           const cx = Math.min(Math.max(along(t), Math.min(p.a.x, p.b.x) + 4 + w / 2), Math.max(p.a.x, p.b.x) - endGap - w / 2)
           onLine.push({ x: cx - w / 2, y: p.a.y - h / 2, w, h })
@@ -916,7 +921,7 @@ function placeLabels(
     let best: Rect | undefined
     let bestScore = Infinity
     // 3行以上のラベル(手順の要点の文つき)は線の脇を先に試す。線の上に載せると、自分の線が大きな箱を貫いて見える
-    const cands = start && byPart.some((b) => b.length) ? byPart.flat() : h >= 3 * LABEL_H ? [...beside, ...onLine] : [...onLine, ...beside]
+    const cands = start && byPart.some((b) => b.length) ? [...centered, ...byPart.flat()] : h >= 3 * LABEL_H ? [...beside, ...onLine] : [...onLine, ...beside]
     for (const [k, c] of cands.entries()) {
       const score = penalty(c, i) * 1000 + k
       if (score < bestScore) {
@@ -2406,7 +2411,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
           {/*
             ラベルは枠のない素の文字にし、1本の線に載る手順は行を重ねて1つのかたまりにする(手順ごとに枠の付いた札を置くと、同じ線の札が縦にくっついて並び、
             札の枠ばかりが目に付いた)。文字の後ろは図の地の色(bg-panel)で塗り、下を通る線を消して読めるようにする(枠線・影・ぼかしの縁は使わない)。
-            行は手順ごとの要素のまま(いまの手順だけを光らせ、指を置いた手順の説明を出すため)。同じ地の行を隙間なく積むので、1つのかたまりに見える。
+            行は手順ごとの要素のまま(いまの手順だけを光らせ、指を置いた手順の説明を出すため)。
             再生中のいまの手順は、その行に選んだ物の地(primary-soft)を敷き、墨の字にして示す(ほかの手順は薄くなる)。枠は付けない(分岐の場面のように
             いまの手順が同じかたまりに2行あると、行ごとの枠がまた縦にくっついて並ぶ)。角は丸めない(地を敷いた行が並ぶと、角の丸みで行の間に切れ目が出る)
           */}
@@ -2416,7 +2421,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
             const flow = !!data.heads
             return (
               <div
-                key={st.row}
+                key={st.top}
                 // ラベルにホバーしても線にホバーしたのと同じに扱う(細い線より狙いやすい)
                 onPointerMove={() => data.onHover(true, st.head || undefined)}
                 onPointerLeave={() => data.onHover(false)}
@@ -2445,7 +2450,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
                   width: box.w,
                   height: st.lines.length * LABEL_H,
                   lineHeight: flow ? `${LABEL_H}px` : `${(st.lines.length * LABEL_H - 2) / st.lines.length}px`,
-                  transform: `translate(${box.x}px, ${box.y + st.row * LABEL_H}px)`,
+                  transform: `translate(${box.x}px, ${box.y + st.top}px)`,
                   // 手順図のラベルの文字の後ろは、置いた所の図の地の色(ゾーンの中ならゾーンの地)で塗り、下を通る線だけを消す
                   ...(flow && !on ? { backgroundColor: groundColor(data.depth ?? 0) } : {}),
                 }}
@@ -2499,7 +2504,7 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
       */}
       {tip && tipStep && box && (
         <ViewportPortal>
-          <TipBubble target={{ x: box.x, y: box.y + tipStep.row * LABEL_H, w: box.w, h: tipStep.lines.length * LABEL_H }} ends={data.bubble?.ends ?? []}>
+          <TipBubble target={{ x: box.x, y: box.y + tipStep.top, w: box.w, h: tipStep.lines.length * LABEL_H }} ends={data.bubble?.ends ?? []}>
             {tip}
           </TipBubble>
         </ViewportPortal>
@@ -2567,19 +2572,20 @@ function TipBubble({ target, ends, children }: { target: Rect; ends: string[]; c
 }
 
 /**
- * ラベルの行を手順ごと(番号で始まる行から次の番号の行の前まで)にまとめる。row はその手順の最初の行の位置。
+ * ラベルの行を手順ごと(番号で始まる行から次の番号の行の前まで)にまとめる。top はラベルの上端からその手順までの距離。
  * 手順が光っているか・見落とすと困る手順かも返す
  */
 function labelSteps(label: string, heads?: EdgeData["heads"]) {
   // 再生していないとき(光らせる手順がない)は手順ごとに決めず、線と同じに光らせる(線にホバーしたときは、線ごと光らせる)
   const each = !!heads?.on.length
-  const out: { row: number; head: string; lines: string[]; on?: boolean; must: boolean }[] = []
+  const out: { top: number; head: string; lines: string[]; on?: boolean; must: boolean }[] = []
   labelLines(label).forEach((text, row) => {
     const m = text.match(STEP_HEAD)
     const last = out[out.length - 1]
     if (!m && last) return last.lines.push(text)
     const head = m?.[0] ?? ""
-    out.push({ row, head, lines: [text], on: each ? !!head && !!heads?.on.includes(head) : undefined, must: !!head && !!heads?.must.includes(head) })
+    const top = row * LABEL_H + out.length * STEP_GAP
+    out.push({ top, head, lines: [text], on: each ? !!head && !!heads?.on.includes(head) : undefined, must: !!head && !!heads?.must.includes(head) })
   })
   return out
 }
@@ -2667,6 +2673,8 @@ function Leader({ box: given, points, state, framed }: { box: Rect; points: Pt[]
     }
   }
   if (!best || best.d < 1 || best.d > 48) return null
+  // すぐ脇の手順には引き出し線を付けない。縦線から文字の角へ伸びる短い線が分岐に見える。
+  if (!framed && best.d <= LABEL_PAD_X / 2 + 4) return null
   const color = edgeColor(state, false)
   return (
     <svg data-leader className="pointer-events-none absolute overflow-visible" style={{ left: 0, top: 0, width: 1, height: 1, opacity: state === "dim" ? 0.35 : 1 }}>
