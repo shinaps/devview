@@ -11,7 +11,6 @@ import { ArchCanvas, StagesCtx, useStages, attachMark, changeMark, condMark, END
 import { AttachMark, viewTitle } from "./ViewModal"
 import { Markdown } from "./Markdown"
 import { CompName, STRUCK, TimerTag } from "./parts"
-import { Button } from "./ui/button"
 
 /** ラベルに書く要点の文。ラベルは文字だけなので、Markdown の印(コード・強調・リンク)は外して中の文字を残す */
 const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "")
@@ -366,24 +365,10 @@ export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[
   }, [overlay, stageAt, room])
   return (
     // スペースはボタンの上でも再生/停止にする。ボタンが押されるのは離したとき(keyup)なので、そこで止めて二重に切り替えない
-    <div ref={box} data-flow-steps className="px-4.5 pt-1 pb-4" onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
+    <div ref={box} data-flow-steps className={thumb ? undefined : "px-4.5 pt-1 pb-4"} onKeyDown={onKey} onKeyUp={(e) => e.key === " " && e.preventDefault()}>
       {/* 図を主役にする: 図を幅いっぱいに大きく描き、その下に操作を置く。手順の説明は図の線(自分自身への手順はそのコンポーネント)のそばに出す */}
       {/* 縦に並べるのは flex にする(grid の行に置いた sticky は、その行の高さの中でしか動かず、画面の下に留まらない) */}
       <div className="flex flex-col gap-2 text-sm leading-normal">
-        {/* 本文の縮図では再生の操作を置かず、「再生」で大きく見る画面を開いてそこで再生する。手順の数も添える(分岐は枝をまとめて1つと数える) */}
-        {thumb && (
-          <div className="flex items-center gap-2 text-xs">
-            {open && (
-              <Button variant="outline" size="sm" data-play-open className="print:hidden" onClick={() => open({ flow: flow.id, play: true })}>
-                <Play aria-hidden="true" />
-                再生
-              </Button>
-            )}
-            <span data-pos className="text-muted-foreground tabular-nums">
-              {scenes.length}手順
-            </span>
-          </div>
-        )}
         <div ref={stagesBox} data-stages className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {/* 続きの図の1枚には、図の場所から図の番号の行(STAGE_CAPTION)を除いた高さを渡す */}
           <OverlayCtx value={overlay === null ? null : stages.length > 1 ? (room ?? overlay) - STAGE_CAPTION : (room ?? overlay)}>

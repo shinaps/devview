@@ -127,6 +127,11 @@ export async function checkInlineFlow({ browser, base, dir, root, failures, unti
   const nodes = (scope) => scope.locator(".react-flow__node-comp")
   if (!(await until(async () => (await nodes(part).count()) === 5, 10000))) fail(`その場の手順図が図の部品として描かれない(箱 ${await nodes(part).count()} つ)`)
   else {
+    const nested = await part
+      .locator("table")
+      .first()
+      .evaluate((t) => !!t.closest('[data-slot="card"]'))
+    if (nested) fail("手順の表が外側のカードに重なっている")
     // 縮図: 本文の列に収まり、手順のラベルが図に出る
     const fit = await page.evaluate(() => {
       const art = document.querySelector("main article").getBoundingClientRect()

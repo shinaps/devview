@@ -1,31 +1,47 @@
+import { useContext } from "react"
+import { ExpandCtx } from "@/lib/overlay"
+import { Button } from "@/components/ui/button"
 import { DiagramTable } from "./DiagramTable"
 import { useSpecData } from "../lib/store"
 import { flowScenes, stepNumber, type Flow } from "@shinaps/devview-schema"
 import { NoTools, PartTools } from "@/components/PartTools"
-import { Workflow } from "lucide-react"
+import { Play, Workflow } from "lucide-react"
 import { ImpactOf, ReviewOf } from "../components/parts"
 import { FlowSteps } from "../components/FlowSteps"
 
 /** 手順図の見出しと図 */
 export function FlowBlock({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
-  const { nums } = flowScenes(flow.steps)
+  const open = useContext(ExpandCtx)
+  const { nums, scenes } = flowScenes(flow.steps)
   const name = (id: string) => model.components.get(id)?.name ?? id
   return (
-    <section data-ref={flow.id} className="@container/flow">
-      <div className="flex flex-wrap items-center gap-2.5 px-4.5 pt-3.5 pb-1 text-sm">
-        <Workflow strokeWidth={1.75} aria-hidden="true" className="flex-none text-faint" />
-        <span className="min-w-0 flex-1 font-medium wrap-anywhere @max-[18rem]/flow:order-last @max-[18rem]/flow:basis-full">{flow.title}</span>
-        {/* 長い題が折り返しても、右の札と図の操作のボタンは見出しの1行目にそろえる */}
-        <span className="ml-auto flex items-center gap-2 self-start">
-          <ImpactOf id={flow.id} />
-          <ReviewOf id={flow.id} label />
-          {/* 図の操作のボタンは見出しの行の右端に置く。中の構成図には置かない(NoTools) */}
-          <PartTools />
-        </span>
-      </div>
-
+    <section data-ref={flow.id}>
       <DiagramTable
+        header={(controls) => (
+          <div className="mb-3 flex flex-wrap items-center gap-2.5 text-sm">
+            <Workflow strokeWidth={1.75} aria-hidden="true" className="flex-none text-code-fn" />
+            <span className="min-w-0 font-semibold wrap-anywhere">{flow.title}</span>
+            {controls && (
+              <span data-pos className="text-xs text-muted-foreground tabular-nums">
+                {scenes.length}手順
+              </span>
+            )}
+            <ImpactOf id={flow.id} />
+            <ReviewOf id={flow.id} label />
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {controls && open && (
+                <Button variant="outline" size="sm" data-play-open className="print:hidden" onClick={() => open({ flow: flow.id, play: true })}>
+                  <Play aria-hidden="true" />
+                  再生
+                </Button>
+              )}
+              {controls}
+              <PartTools />
+            </div>
+          </div>
+        )}
+        preview
         label={flow.title}
         rows={flow.steps}
         columns={[

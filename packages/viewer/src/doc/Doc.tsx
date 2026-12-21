@@ -29,7 +29,7 @@ import {
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, useCallback, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Card, Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
+import { Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
 import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
 import { cn } from "@/lib/utils"
@@ -325,7 +325,7 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
           <Part name="embed" id={shown.join(" ")} items={shown} className="text-sm leading-normal [&>*:last-child]:mb-0">
             {/* 図の操作のボタンは、データの手順図を並べたときと同じく最初の手順図の見出しの行にだけ置く */}
             {flows.map((f, i) => (
-              <Card key={f.id} className="mb-5">
+              <div key={f.id} className="mb-7 print:break-inside-avoid">
                 {i > 0 ? (
                   <NoTools>
                     <FlowBlock flow={f} />
@@ -333,7 +333,7 @@ function InlineFigure({ text, ids }: { text: string; ids: string[] }) {
                 ) : (
                   <FlowBlock flow={f} />
                 )}
-              </Card>
+              </div>
             ))}
           </Part>
         </CopyMenu>
@@ -1048,7 +1048,7 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
       )}
       {/* 操作のボタンは図にだけ付けるので、最初に描く手順図の見出しの行に置く(ストーリーの見出しは文なので付けない。手順図を描かないストーリーには出さない) */}
       {fresh.map((f, i) => (
-        <Card key={f.id}>
+        <div key={f.id} className="mb-7 print:break-inside-avoid">
           {i > 0 ? (
             <NoTools>
               <FlowBlock flow={f} />
@@ -1056,7 +1056,7 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
           ) : (
             <FlowBlock flow={f} />
           )}
-        </Card>
+        </div>
       ))}
     </>
   )

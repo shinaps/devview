@@ -22,10 +22,11 @@ type DiagramTableProps<T> = {
   rows: T[]
   columns: { label: string; cell: (row: T, index: number) => ReactNode }[]
   diagram: (selected: number | undefined) => ReactNode
+  header?: (controls: ReactNode) => ReactNode
   preview?: boolean
 }
 
-export function DiagramTable<T>({ label, rows, columns, diagram, preview }: DiagramTableProps<T>) {
+export function DiagramTable<T>({ label, rows, columns, diagram, preview, header }: DiagramTableProps<T>) {
   const [mode, setMode] = useState("両方")
   const [current, select] = useState<number>()
   const [hover, setHover] = useState<number>()
@@ -33,21 +34,30 @@ export function DiagramTable<T>({ label, rows, columns, diagram, preview }: Diag
   const staged = useContext(StagedCtx)
   const figureOnly = useContext(FigureOnlyCtx)
   // 拡大・単体画像では図を全幅で描く。再生用の操作を本文と重複させない。
-  if (overlay !== null || figureOnly) return diagram(undefined)
+  if (overlay !== null || figureOnly)
+    return (
+      <>
+        {header?.(null)}
+        {diagram(undefined)}
+      </>
+    )
   const active = preview && mode === "両方" ? (hover ?? current) : current
+  const controls = (
+    <div className="flex print:hidden" style={staged === null ? undefined : { visibility: "hidden" }}>
+      <ViewSwitch
+        label={label + "の表示"}
+        choices={["表", "図", "両方"]}
+        mode={mode}
+        change={(v) => {
+          setHover(undefined)
+          setMode(v)
+        }}
+      />
+    </div>
+  )
   return (
     <div className="@container min-w-0">
-      <div className="mb-2 flex print:hidden" style={staged === null ? undefined : { visibility: "hidden" }}>
-        <ViewSwitch
-          label={label + "の表示"}
-          choices={["表", "図", "両方"]}
-          mode={mode}
-          change={(v) => {
-            setHover(undefined)
-            setMode(v)
-          }}
-        />
-      </div>
+      {header ? header(controls) : <div className="mb-2">{controls}</div>}
       <div className={mode === "両方" ? pairedGrid : "grid"}>
         {mode !== "図" && (
           <div className={pairedPanel}>

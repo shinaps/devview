@@ -1035,7 +1035,11 @@ const HUG = 10000
  * 縮図・大きく見る画面・拡大縮小のあとの選び直しで何度も見るので、配置ごとに1度だけ測る
  */
 const costs = new WeakMap<Laid, number>()
-const lineCost = (l: Laid) => costs.get(l) ?? costs.set(l, readCost(l.paths) + HUG * hugs(l) + BEND_MORE * l.paths.reduce((n, p) => n + bendCount(p), 0)).get(l)!
+const lineCost = (l: Laid) => {
+  // 同じ大きさで読めるなら、短さより表の順に上から追える専用の行を優先する。
+  if (l.orderedLanes) return 0
+  return costs.get(l) ?? costs.set(l, readCost(l.paths) + HUG * hugs(l) + BEND_MORE * l.paths.reduce((n, p) => n + bendCount(p), 0)).get(l)!
+}
 /**
  * 構成図・手順図で、折れ1つに readCost の曲がり(48px)へ足す重さ(px)。構成図は箱の数に比べて線が少なく、どの候補も長さはあまり変わらないので、
  * 曲がりが長さに埋もれ、折れを重ねる配置が選ばれていた。折れの少ない(素直な線の)配置を、少し長くても選ぶ。交わり(160px)よりは軽くする
@@ -1072,6 +1076,7 @@ const TALL_LABEL = 2 * LINE
  * 6本以上になると、ハブの周りが写しで埋まり、同じラベルが2つずつ並んで線の本数が倍に見える */
 const HUB_DEGREE = 6
 type Laid = {
+  orderedLanes?: boolean
   out: ElkNode
   paths: Pt[][]
   labelBoxes: (Rect | undefined)[]
@@ -1822,6 +1827,80 @@ async function layoutDir(spec: Spec, sizes: Sizes, dir: Dir, plan: Plan, split =
   return result!
 }
 
+/** 一つの送信元から複数の相手に送るときは、相手を登場順に一列に置く。
+ * 折れ曲がる区間と文字を置く区間を分け、往復にもそれぞれ専用の高さを取る。 */
+function spokeLayout(spec: Spec, sizes: Sizes): Laid | undefined {
+  const edges = spec.connections
+  const root = edges[0]?.from
+  const center = sizes.get(root)
+  if (!center || spec.zones.length || sizes.size < 3) return
+  const peers = new Map<string, number[]>()
+  for (const [i, e] of edges.entries()) {
+    if (e.from !== root && e.to !== root) return
+    const id = e.from === root ? e.to : e.from
+    if (id === root || !sizes.has(id)) return
+    const list = peers.get(id) ?? []
+    list.push(i)
+    peers.set(id, list)
+  }
+  if (peers.size !== sizes.size - 1) return
+  const labels = edges.map((e) => labelSize(e.label ?? ""))
+  // 角から10px空け、戻りの矢じり（通常約11px、強調時約14px）が隣の線に触れない間隔で収まる場合だけ使う。
+  const pitch = Math.min(rem(1.5), (center.h - 20) / (edges.length - 1))
+  if (pitch < 16) return
+  const gap = rem(1)
+  const track = gap * (2 + edges.length)
+  const width = Math.max(...labels.map((l) => l.w))
+  const x = center.w + track + width + 2 * gap
+  const boxes = new Map<string, Rect>()
+  const lanes: { index: number; y: number }[] = []
+  let top = 0
+  for (const [id, indices] of peers) {
+    const { w, h } = sizes.get(id)!
+    const block = indices.reduce((sum, i) => sum + labels[i].h + gap, 0)
+    const mid = top + Math.max(block, h) / 2
+    let y = mid - block / 2
+    boxes.set(id, { x, y: mid - h / 2, w, h })
+    for (const index of indices) {
+      const height = labels[index].h + gap
+      const target = y + height / 2
+      if (Math.abs(target - mid) > h / 2 - rem(0.5)) return
+      lanes.push({ index, y: target })
+      y += height
+    }
+    top += Math.max(block, h) + gap
+  }
+  const mid = (top - gap) / 2
+  boxes.set(root, { x: 0, y: mid - center.h / 2, w: center.w, h: center.h })
+  const paths: Pt[][] = []
+  const labelBoxes: Rect[] = []
+  // 上へ行く線は上から、下へ行く線は下から先に曲げる。箱の高さが違っても内側の線を横切らない。
+  lanes.forEach(({ index, y }, j) => {
+    const start = mid + (j - (edges.length - 1) / 2) * pitch
+    const bend = center.w + gap * (1.5 + (y < start ? j : lanes.length - 1 - j))
+    const line = simplify([
+      { x: center.w, y: start },
+      { x: bend, y: start },
+      { x: bend, y },
+      { x, y },
+    ])
+    paths[index] = edges[index].from === root ? line : line.reverse()
+    const { w, h } = labels[index]
+    labelBoxes[index] = { x: x - 2 * gap - (width + w) / 2, y: y - h / 2, w, h }
+  })
+  const children = Array.from(boxes, ([id, b]) => ({ id, x: b.x, y: b.y, width: b.w, height: b.h }))
+  return {
+    orderedLanes: lanes.every(({ index }, j) => index === j),
+    out: { id: "root", children },
+    paths,
+    labelBoxes,
+    headBoxes: edges.map(() => undefined),
+    titles: new Map(),
+    tags: tagCorners(spec, sizes, boxes, paths),
+    ext: extent([...boxes.values(), ...labelBoxes]),
+  }
+}
+
 /**
  * fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる)。
  * 実装レビューの照合の印も、構成図(fold)だけに出す。手順図では手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める
@@ -1903,13 +1982,15 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
       return [c.id, { ...box, pill }]
     }),
   )
+  // 続きの図は全体の並びを優先する。拡大時に「縦」を選べるよう、専用配置は横の候補にだけ使う。
+  const spokes = !fold && !plan.layers && spokeLayout(spec, sizes)
   // 段の間を詰める処理(postCompaction)は使わないので、ELK が失敗するのは壊れたデータ(serve で編集中など)だけ
   // 外のゾーンが2つ以上なければ、塊を並べる配置は縦の配置と同じなので組まない
   const topOf = (id: string) => zonesOf(spec, spec.components.find((c) => c.id === id)?.zone).at(-1)
   const tops = new Set(spec.components.map((c) => topOf(c.id)).filter((z) => z && spec.zones.some((x) => x.id === z)))
   const crossing = spec.connections.filter((k) => topOf(k.from) !== topOf(k.to)).length
   const [right, down, split] = await Promise.all([
-    ...KEYS.map((k) => layoutDir(spec, sizes, k, plan)),
+    ...KEYS.map((k) => (k === "RIGHT" && spokes ? spokes : layoutDir(spec, sizes, k, plan))),
     tops.size > 1 && crossing <= COLS_MAX_CROSSING ? layoutDir(spec, sizes, "DOWN", plan, true) : undefined,
   ])
   // 横・縦は、線が交われば並びの探索の出発点を変えた並びも作り、線のたどりやすさで選ぶ(untangle)
@@ -1953,7 +2034,7 @@ function edgeStyle(data: EdgeData) {
   return {
     stroke: edgeColor(data.state, data.removed),
     // 強調は墨の色と太さで示す(色相を持たないので、太さの差をはっきり付ける)
-    strokeWidth: data.state === "on" ? 2.5 : 1.5,
+    strokeWidth: data.state === "on" ? 2.5 : STEP_HEAD.test(data.label) ? 2 : 1.5,
     // 削除するつながりは細かい破線で、非同期(長い破線)と見分ける
     strokeDasharray: data.removed ? REMOVED_DASH : data.async ? ASYNC_DASH : undefined,
     opacity: data.state === "dim" ? 0.35 : 1,
