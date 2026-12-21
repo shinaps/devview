@@ -18,10 +18,8 @@ import {
   FieldTree,
   fieldNameWidth,
   FieldType,
-  ImpactOf,
   Method,
   RefChip,
-  ReviewOf,
   sharedTracks,
   STRUCK,
   Tag,
@@ -400,8 +398,6 @@ export function EndpointCard({ e }: { e: Endpoint }) {
         <code className="min-w-0 text-base font-semibold wrap-anywhere">{e.path}</code>
 
         <Change change={e.change} />
-        <ReviewOf id={e.id} label onlyIssues />
-        <ImpactOf id={e.id} />
         <span className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-xs wrap-anywhere text-muted-foreground">
           <ApiConditions auth={e.auth === shared.auth ? undefined : e.auth} cache={e.cache === shared.cache ? undefined : e.cache} />
           {e.method !== "event" && e.component !== shared.component && <RefChip id={e.component} />}

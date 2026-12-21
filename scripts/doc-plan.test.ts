@@ -52,10 +52,8 @@ test("開いているページを替えても、文書全体と先頭ページ�
   const root = buildModel(
     Spec.parse({
       feature: { id: "test", title: "設計" },
-      doc: "```devview Q-1\n```\n\n## 概要\n\n対象は全員です。\n\n[詳細](test.api.md)",
-      questions: [{ id: "Q-1", text: "公開日", survey: true }],
+      doc: "## 前提\n\n既存の契約を利用する\n\n## 概要\n\n対象は全員です。\n\n[詳細](test.api.md)",
       pages: [{ id: "api", title: "詳細", doc: "## 認証" }],
-      assumptions: ["既存の契約を利用する"],
     }),
   )
   const sub = pageModel(root, "api")

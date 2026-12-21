@@ -56,7 +56,7 @@ const GONE = {
   kanban: "かんばん",
   timing: "タイミング図",
 }
-const LIST = { api: null, stories: "手順図", data: "ER図・テーブル", impacts: "影響のカード", decisions: "判断", questions: "未決事項", review: "レビューの結果" }
+const LIST = { api: null, stories: "手順図", data: "ER図・テーブル" }
 
 /** データの ID から部品の名前へ */
 function idIndex(spec) {
@@ -69,10 +69,6 @@ function idIndex(spec) {
   for (const s of spec.stories ?? []) put(s.id, "手順図")
   for (const f of spec.flows ?? []) put(f.id, "手順図")
   for (const e of spec?.endpoints ?? []) put(e.id, e.method === "event" ? "イベント" : "API")
-  for (const i of spec.impacts ?? []) put(i.id, "影響のカード")
-  for (const d of spec.decisions ?? []) put(d.id, "判断")
-  for (const q of spec.questions ?? []) put(q.id, "未決事項")
-  for (const f of spec.review?.focus ?? []) put(f.id, "レビューの注目点")
   for (const v of spec.views ?? []) put(v.id, "段階の図")
   for (const x of spec.models ?? []) put(x.id, x.boxes?.length && x.boxes.every((b) => b.kind === "object") ? "オブジェクト図" : "クラス図")
   for (const x of spec.activities ?? []) put(x.id, "アクティビティ図")
@@ -118,9 +114,6 @@ function partsOf(mdFile: string, caseName: string) {
       }
       case "er":
         add("ER図・テーブル")
-        break
-      case "assumptions":
-        add("前提")
         break
       case "list":
         if (b.what === "api") new Set((spec?.endpoints ?? []).map((e) => (e.method === "event" ? "イベント" : "API"))).forEach(add)
@@ -169,7 +162,7 @@ function partsOf(mdFile: string, caseName: string) {
         add("前後の比較")
         break
       case "select":
-        if (b.presentation) add(b.presentation === "deck" ? "スライド" : "比較一覧")
+        if (b.presentation) add("スライド")
         break
       case "image-notes":
         add("画像")
@@ -183,12 +176,10 @@ function partsOf(mdFile: string, caseName: string) {
   }
   // 段階ごとの図は、表の [[V-n]] のチップや手順・部品の attach からも開ける
   if (spec?.views?.length && !parts.has("段階の図") && (/\[\[V-\d+\]\]/.test(doc) || /"attach"/.test(JSON.stringify(spec)))) add("段階の図")
-  // 前提はデータに書けば、置かなくても文書の終わりに出る
-  if (spec?.assumptions?.length && !parts.has("前提")) add("前提")
   // check と同じく、題名になる最初の「# 題」の行は地の文に数えない(各ページの題も)。字数は全ページの和と、最初のページ
   const sum = (f) => pages.reduce((n, p) => n + f(p), 0)
   if (caseName.startsWith("parts-")) {
-    const errors = checkPart(caseName, blocks, spec?.questions ?? [], doc)
+    const errors = checkPart(caseName, blocks, doc)
     if (errors) {
       check.ok = false
       check.errors++

@@ -50,8 +50,5 @@
       "response": { "noBody": true, "status": "204" }
     }
   ],
-  "data": { "tables": [], "buckets": [] },
-  "decisions": [],
-  "questions": [],
-  "assumptions": []
+  "data": { "tables": [], "buckets": [] }
 }

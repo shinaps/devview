@@ -114,7 +114,18 @@ export function conclusionIssues(spec: Spec, byPage: DocBlock[][]): ConclusionIs
         "段階を踏んで切り替える計画ですが、結論にどの段階から戻せないかがありません。結論に「〜の後は〜へ戻せない」と書いてください(ストアへの公開・データの移動や削除・外への送信は、フラグを戻しても戻りません)。戻し方が材料で決まっていなければ、その旨を本文に書いてください",
     })
 
-  const unverified = spec.assumptions.find((a) => UNVERIFIED.test(a))
+  const unverified = byPage
+    .map((blocks) => {
+      let inAssumptions = false
+      for (const b of blocks) {
+        if (b.type !== "md") continue
+        for (const line of b.text.split("\n")) {
+          if (/^#{1,6}\s/.test(line)) inAssumptions = /^#{1,6}\s+前提(?:条件)?\s*$/.test(line)
+          else if (inAssumptions && /^\s*[-*+]\s+(?!\[[ xX]\])/.test(line) && UNVERIFIED.test(line)) return line
+        }
+      }
+    })
+    .find(Boolean)
   if (unverified) {
     const asserted = (t: string) => sentencesOf(t).find((s) => ASSERTION.test(s) && !CONDITIONAL.test(s))
     const inLead = asserted(text)
@@ -145,7 +156,7 @@ export function conclusionIssues(spec: Spec, byPage: DocBlock[][]): ConclusionIs
     out.push({
       path: at,
       message:
-        "結論が目標の日付を言い切っていますが、ずれたときの線(延ばすか止めるかと、その条件)がありません。未決事項の理由や段階の表にもう書いてあれば、その1句を結論に上げてください。決まっていなければ未決事項を [[Q-n]] で指します(材料にない日付・条件を作らない)",
+        "結論が目標の日付を言い切っていますが、ずれたときの線(延ばすか止めるかと、その条件)がありません。未決事項の理由や段階の表にもう書いてあれば、その1句を結論に上げてください。決まっていなければその旨を本文に書きます(材料にない日付・条件を作らない)",
     })
   return out
 }

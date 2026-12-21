@@ -29,28 +29,6 @@ const boxes = JSON.parse(readFileSync(join(root, "scripts/fixtures/box-diagrams.
 // smoke だけで確かめる図(配置の確かめ用のクラス図など)は、カタログに置かないので借りない
 const parts = readFileSync(join(root, "catalog/parts.md"), "utf8")
 spec.models = [...(spec.models ?? []), ...boxes.models.filter((x: { id: string }) => parts.includes(`devview ${x.id}`))]
-// 案を数で比べる表(metrics と案の values)の見本も、描画検査にだけ足す
-if (flat) {
-  spec.questions.push({
-    id: "Q-9",
-    text: "サムネイルをどこで作るか。",
-    owner: "テックリード",
-    due: "2026-12-20",
-    metrics: [
-      { name: "月額", unit: "円", better: "lower" },
-      { name: "工数", unit: "人日" },
-      { name: "p95", unit: "ms", better: "lower" },
-      { name: "処理量", unit: "枚/秒", better: "higher" },
-    ],
-    options: [
-      { title: "今の Worker で作る", values: { 月額: 1280000, 工数: 0, p95: 950, 処理量: 40 } },
-      { title: "画像変換のサービスに任せる", values: { 月額: 420000, 工数: 5, p95: 320, 処理量: 400 } },
-      { title: "キューで後から作る", values: { 月額: 160000, 工数: 12, p95: 2400, 処理量: 400 } },
-    ],
-    recommend: 2,
-    reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
-  })
-}
 const [sign, register] = spec.endpoints
 register.auth = "セッション（Cookie）"
 register.summary = "アップロードした写真を登録し、写真の ID と登録日時を返します。"
@@ -291,16 +269,8 @@ const borrowed = boxes.views.filter((v: { id: string; ids: string[] }) => v.ids.
 const keep = new Set(borrowed.map((v: { id: string }) => v.id))
 spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
 spec.views.push(...borrowed)
-// 各見本から開けるのはカタログ本文に配置した要素だけ。元のレビュー文書の参照は変更しない。
-spec.impacts[0].targets = ["photos.thumb_key", "thumbs"]
-spec.decisions[0].targets = ["files"]
-delete spec.review.focus
-const storyIds = new Set(spec.stories.map((x: { id: string }) => x.id))
 delete spec.stories
 for (const flow of spec.flows) for (const step of flow.steps) delete step.story
-for (const q of spec.questions ?? []) if (storyIds.has(q.target)) delete q.target
-spec.review.items = spec.review.items.filter((r: { target: string }) => !storyIds.has(r.target))
-spec.review.items.find((r: { target: string }) => r.target === "E-1").note = "10 MB を超える写真では URL を発行せず、413 を返すことを確認しました。"
 // 構成図の「降りる」(parent)の見本: THUMBS の中身(変換を待つ行列と変換のワーカー)を子にする。全体の図では THUMBS の箱に畳まれ、
 // 箱の降りる印から中身の図(```devview thumbs)へ移る。親そのものへの線は中身の図に描けないので、API からの投入は子の行列へ向ける
 spec.components.push(

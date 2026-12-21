@@ -136,12 +136,12 @@ export async function loadSpec(wantId?: string, file?: string, signal?: AbortSig
   if (file) query.set("file", file)
   const response = await fetch("/api/specs?" + query, { signal })
   if (!response.ok) throw new Error(response.statusText)
-  const { specs, currentId, document: doc, revision, answerScope, hear }: LiveView<LanguageRegistration> = await response.json()
+  const { specs, currentId, document: doc, revision }: LiveView<LanguageRegistration> = await response.json()
   signal?.throwIfAborted()
   if (!doc) return emptyView(wantId, revision)
   // serve は画像の有無やファイル名も検証済み。ブラウザでデータだけを再検証すると、これらの問題が消える。
   const validation = { ...doc.validation, spec: doc.spec ?? undefined }
-  const loaded = fromRaw(doc.spec, "api", { specs, currentId, revision, answerScope, hear }, doc, validation)
+  const loaded = fromRaw(doc.spec, "api", { specs, currentId, revision }, doc, validation)
   // 一覧にある参照先の本文だけ検索に含める。図のモデルは実際に開いたときに作る。
   if (loaded.guide) {
     const linked = new Map<string, Served<LanguageRegistration>>()

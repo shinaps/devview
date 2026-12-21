@@ -17,10 +17,6 @@ function idKinds(spec: Spec): Map<string, string> {
   for (const s of spec.stories ?? []) put(s.id, "story")
   for (const f of spec.flows ?? []) put(f.id, "flow")
   for (const e of spec.endpoints ?? []) put(e.id, "api")
-  for (const i of spec.impacts ?? []) put(i.id, "impact")
-  for (const d of spec.decisions ?? []) put(d.id, "decision")
-  for (const q of spec.questions ?? []) put(q.id, "question")
-  for (const f of spec.review?.focus ?? []) put(f.id, "review-focus")
   for (const v of spec.views ?? []) put(v.id, "stage-views")
   for (const x of spec.models ?? []) put(x.id, "class")
   return m

@@ -15,7 +15,7 @@ const SHORT_TITLE = 16
 
 /**
  * 並べた要素の題を「・」でつなぐ。コンポーネント・ゾーン・API は名前、ほかは題(なければ ID)。どれも ID のままなら題なし。
- * short はボタンの読み上げの名前用: 文のように長い題(未決事項の文など)は ID にする。「…を大きく見る」「…の画像をコピー」の前に未決事項の文が丸ごと読まれると、
+ * short はボタンの読み上げの名前用: 文のように長い題は ID にする。「…を大きく見る」「…の画像をコピー」の前に未決事項の文が丸ごと読まれると、
  * どのボタンかを聞き取るまでが長すぎる(ID はカードに書いてあるので、画面と読み上げが対応する)
  */
 export function partTitle(refs: Model["refs"], id: string, short = false): string | undefined {
@@ -180,8 +180,8 @@ export function figureParts(model: Model, choose: ReadonlyMap<number, number> = 
         const { groups, stories } = planOf(b)
         const ids = groups[0]?.ids ?? []
         const at = firstFigure(model, ids, stories)
-        if (b.what === "review" || ids.length > 0) part(model, "list", pick, item, { items: at < 0 ? [] : ids })
-        if (b.what !== "review") cards(ids, pick, item)
+        if (ids.length > 0) part(model, "list", pick, item, { items: at < 0 ? [] : ids })
+        cards(ids, pick, item)
         return
       }
       case "embed":
@@ -199,7 +199,7 @@ export function figureParts(model: Model, choose: ReadonlyMap<number, number> = 
     }
   }
   blocks.forEach((b, i) => {
-    // 本文の見出し(と自動で足す未決事項の見出し)は、そのブロックの部品より前に描かれる。md のブロックは部品を持たない
+    // 本文の見出しは、そのブロックの部品より前に描かれる。md のブロックは部品を持たない
     const h = heads.filter((x) => x.block === i).at(-1)
     if (h) heading = h.text
     walk(b, plan.planOf, "", "")

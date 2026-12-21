@@ -29,9 +29,5 @@
         { "from": "monolith", "to": "mysql", "label": "注文を古い表に書く", "change": "removed", "say": "古い注文の表への書き込みはやめます。" }
       ]
     }
-  ],
-  "impacts": [
-    { "id": "I-1", "when": "注文の表を共有 DB から外したとき", "then": "共有 DB の注文の表は読み取り専用になる", "targets": ["mysql"] },
-    { "id": "I-3", "when": "テナントの絞り込みを入れたとき", "then": "共有 DB の問い合わせはすべてテナントを指定する", "targets": ["mysql"] }
   ]
 }

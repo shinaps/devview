@@ -261,7 +261,7 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
       const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
       return writeAll(imgs, outPath(`${doc}${pg ? `.${pg}` : ""}${extOf(imgs[0].type)}`), o.pageTitles?.[pg] ?? "")
     }
-    // スライド・比較一覧は選んだ項目しか描かないので、図のある項目を選んでから撮る
+    // スライドは選んだ項目しか描かないので、図のある項目を選んでから撮る
     const choose = async (at?: [number, number], back?: [number, number]) => {
       if (back) await page.evaluate(`window.__devviewCapture.choose(${back[0]}, 0)`)
       if (at) await page.evaluate(`window.__devviewCapture.choose(${at[0]}, ${at[1]})`)

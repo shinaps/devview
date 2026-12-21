@@ -3,10 +3,9 @@ import { arrive } from "./land"
 import { matchHeading } from "@shinaps/devview-schema"
 
 // 見出しの文字・id・自動で足す節の決め方は、check のリンクの確かめと同じものを使う(スキーマに一か所で持つ)
-export { ASSUMPTIONS_HEAD, autoSections, QUESTIONS_HEAD } from "@shinaps/devview-schema"
 
 // 本文と見出しの決め方は、描かずに図を求める処理(lib/figures)と同じものを使う
-export { assumptionsEnd, docText, outline, pageHeadings } from "./outline"
+export { docText, outline, pageHeadings } from "./outline"
 
 /**
  * リンクの行き先(# の後ろ)に当たる見出し。照らし方は check と同じ(matchHeading)。

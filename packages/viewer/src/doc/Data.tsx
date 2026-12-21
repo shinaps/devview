@@ -18,12 +18,9 @@ import {
   fieldNameWidth,
   nullText,
   FieldType,
-  IMPACT_WORD,
-  ImpactOf,
   KindIcon,
   Pill,
   RefChip,
-  ReviewOf,
   sharedTracks,
   StatesMark,
   STRUCK,
@@ -94,12 +91,7 @@ function useTableTracks(t0: Table): Tracks {
     const walk = (t: Table, cols: Column[], depth: number) =>
       cols.forEach((c) => {
         // 名前の横に並ぶもの(前の名前・変更のピル・影響のチップ)も同じ行に入る幅にする(入らないとピルだけ次の行に落ちる)
-        const beside = [
-          c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0,
-          ...(depth
-            ? []
-            : model.impactsFor(`${t.name}.${c.name}`).map((x) => textWidth(IMPACT_WORD, FONT.fine, 500) + TAG_GAP + textWidth(x.id, FONT.fine, 500, true) + BADGE_CHROME)),
-        ].filter(Boolean)
+        const beside = [c.change ? textWidth(CHANGE_LABEL[c.change], FONT.fine, 600) + BADGE_CHROME : 0].filter(Boolean)
         name = Math.max(name, fieldNameWidth(c.name, oldNameOf(c), depth) + beside.reduce((a, w) => a + rem(0.375) + w, 0))
         const b = beforeOf(c)
         const was = (now: string, old: string | undefined, size: number) =>
@@ -422,8 +414,6 @@ export function TableCard({ t }: { t: Table }) {
         {/* 置き場所(BigQuery のデータセットなど)。同じ名前のテーブルが層ごとにあっても、どこの表か分かるように */}
         <StoreName store={t.store} />
         <Change change={tableChange(t)} />
-        <ReviewOf id={t.name} label onlyIssues />
-        <ImpactOf id={t.name} />
         {t.file && <code className="min-w-0 text-xs wrap-anywhere text-muted-foreground">{t.file}</code>}
       </CardHead>
       {(t.desc || t.retention || part.length > 0 || cluster.length > 0) && (
@@ -459,7 +449,6 @@ export function TableCard({ t }: { t: Table }) {
                   <span className="inline-flex flex-wrap items-center gap-1.5">
                     {name}
                     {c.change && <Change change={c.change} />}
-                    {path === c.name && <ImpactOf id={`${t.name}.${c.name}`} />}
                     {path === c.name && model.stateColumns.has(`${t.name}.${c.name}`) && <StatesMark column={`${t.name}.${c.name}`} />}
                   </span>
                 </TableCell>
@@ -528,8 +517,6 @@ export function BucketCard({ b }: { b: Bucket }) {
         <CardTitle removed={b.change === "removed"}>{b.name}</CardTitle>
         <StoreName store={b.store} />
         <Change change={b.change} />
-        <ReviewOf id={b.name} label onlyIssues />
-        <ImpactOf id={b.name} />
       </CardHead>
       {/* キーの形は見出しの下に名前を付けて出す(見出しの行の照合・影響のチップの後ろに並べると、何の文字列か分からない) */}
       <div className="grid gap-1 px-4.5 py-2">

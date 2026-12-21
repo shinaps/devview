@@ -182,7 +182,7 @@ export function Thumb({
         // 図の中のボタン・リンク(添付の図の印・置き換え先の札など)と影響の札(押すと影響のカードへ移る。札の文字ごとに押し分けるので span で作ってある)は、それぞれの動きにする
         // 構成図のコンポーネントの箱を押したときは、大きく見る画面でもその箱が枠に入る所から見せる(背の高い図を上端から見せると、下の段の箱は枠の外になる)
         const t = e.target as Element
-        if (t.closest("a, button, [data-impacts]")) return
+        if (t.closest("a, button")) return
         const comp = t.closest<HTMLElement>(".react-flow__node-comp [data-ref]")?.dataset.ref
         open?.(comp ? { focus: comp } : undefined)
       }}

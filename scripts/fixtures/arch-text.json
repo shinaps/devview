@@ -21,9 +21,5 @@
     { "from": "approve", "to": "db", "label": "状態を更新" },
     { "from": "web", "to": "files", "label": "領収書を上げる" },
     { "from": "router", "to": "files", "label": "署名付きURLを発行" }
-  ],
-  "impacts": [
-    { "id": "I-1", "when": "経費の状態に「差し戻し」を足したとき", "then": "承認待ちの一覧に差し戻した経費も出る", "why": "差し戻しを申請者に見せるため", "targets": ["router", "db"] },
-    { "id": "I-2", "when": "承認者を部署ごとに分けたとき", "then": "部署のない利用者の経費は承認されない", "why": "承認の権限を部署に揃えるため", "targets": ["approve", "db"] }
   ]
 }

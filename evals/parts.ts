@@ -1,7 +1,7 @@
-import type { DocBlock, Question } from "../packages/schema/src/index.ts"
+import { TABLE_ROW, tableCells, type DocBlock } from "../packages/schema/src/index.ts"
 
 // 部品を選べただけでは拾えない、各ケースの資料と操作の条件。
-export function checkPart(name: string, blocks: DocBlock[], questions: Question[], doc: string) {
+export function checkPart(name: string, blocks: DocBlock[], doc: string) {
   const collection = blocks.find((b) => b.type === "select")
   switch (name) {
     case "parts-01": {
@@ -22,32 +22,42 @@ export function checkPart(name: string, blocks: DocBlock[], questions: Question[
       break
     }
     case "parts-02": {
-      const items = collection?.items ?? []
-      if (
-        items.length !== 14 ||
-        Array.from({ length: 14 }, (_, i) => i + 1).some(
-          (n) => !items.some((x) => x.name === "第" + n + "商会" && [n % 2 ? "食品" : "衣料", "東西南"[(n - 1) % 3], "商品" + n].every((v) => x.values?.includes(v))),
-        )
-      )
-        return "候補または比較列の過不足"
-      if (items.every((x) => x.parts.some((p) => p.type === "md" && x.values?.filter((v) => p.text.includes(v)).length >= 2))) return "詳細で比較列を繰り返しています"
+      const rows = doc
+        .split("\n")
+        .map((line) => line.split("|").map((cell) => cell.trim()))
+        .filter((cells) => cells.some((cell) => /^第\d+商会$/.test(cell)))
+      for (let n = 1; n <= 14; n++) {
+        const row = rows.find((cells) => cells.includes("第" + n + "商会"))
+        if (rows.length !== 14 || !row || ![n % 2 ? "食品" : "衣料", "東西南"[(n - 1) % 3], "商品" + n].every((v) => row.includes(v))) return "候補または比較列の過不足"
+      }
       break
     }
     case "parts-03":
       if (collection?.items.length !== 2 || !collection.items[0].notes?.includes("実物") || !collection.items[1].notes?.includes("質疑")) return "発表メモの不足"
       break
     case "parts-04": {
-      const [first, next] = questions
-      if (
-        questions.length !== 2 ||
-        !first.survey ||
-        !next.survey ||
-        !next.when ||
-        next.when.question !== first.id ||
-        first.options[next.when.option - 1]?.title !== "希望する" ||
-        next.options.length
+      const rows = blocks.flatMap((b) =>
+        b.type === "md"
+          ? b.text
+              .split("\n")
+              .filter((l) => TABLE_ROW.test(l))
+              .map(tableCells)
+          : [],
       )
-        return "試食の希望と自由回答の分岐違い"
+      const column = rows[0]?.findIndex((c) => c.includes("人数")) ?? -1
+      const answers = (choice: string) => rows.filter((r) => r.some((c) => c.includes(choice))).map((r) => r[column] ?? r.join(" "))
+      const yes = answers("希望する"),
+        no = answers("希望しない")
+      const skip = /不要|なし|聞かない|対象外|求めない|入力しない|^[ー—×-]$/
+      if (
+        yes.length !== 1 ||
+        no.length !== 1 ||
+        skip.test(yes[0]) ||
+        /任意|省略可/.test(yes[0]) ||
+        !(column < 0 ? /人数/ : /人数|必須|記入|入力|必要|○/).test(yes[0]) ||
+        !skip.test(no[0])
+      )
+        return "希望するときだけ人数を聞く条件を確認できません"
       break
     }
     case "parts-05":

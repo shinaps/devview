@@ -33,9 +33,8 @@ export const FIGURES = new Set([
   "zone",
 ])
 
-const CARD_KINDS = new Set(["story", "flow", "endpoint", "table", "bucket", "impact", "decision", "question"])
-/** カードとして描く要素か(レビューの注目点は refs にない) */
-const isCard = (model: Model, id: string) => CARD_KINDS.has(model.refs.get(id)?.kind ?? "") || !!model.spec.review?.focus.some((f) => f.id === id)
+const CARD_KINDS = new Set(["story", "flow", "endpoint", "table", "bucket"])
+const isCard = (model: Model, id: string) => CARD_KINDS.has(model.refs.get(id)?.kind ?? "")
 
 export type StoryPlan = { chips: Flow[]; fresh: Flow[] }
 type Groups = ReturnType<typeof embedGroups>
@@ -84,7 +83,7 @@ export function planEmbed(model: Model, ids: string[], seen = new Set<string>())
 }
 
 function planList(model: Model, what: ListKind, seen: Set<string>) {
-  const ids = what === "review" ? [] : LIST_KINDS[what].ids(model.spec)
+  const ids = LIST_KINDS[what].ids(model.spec)
   // ストーリーと一緒に描く手順図を単独でも描かない。
   const included = new Set(what === "stories" ? model.spec.stories.flatMap((st) => model.flowsOf(st.id).map((f) => f.id)) : [])
   return planGroups(model, [{ kind: "cards", ids: ids.filter((id) => model.refs.has(id) && !included.has(id)) }], seen)
@@ -98,11 +97,9 @@ export function firstFigure(model: Model, ids: string[], stories: Plan["stories"
 /**
  * 文書全体の並べ方。ブロックを描く順(比較の左右・選択肢の中まで)にたどり、並べるブロックごとの Plan を決める。
  * 入れ子の中も数えないと、同じカードが対応の中で2回描かれる。
- * 前提を描くブロックは、上の段の最初の ```devview assumptions だけ(schema の autoSections と同じく上の段しか見ない。
- * 比較・対応の中の前提を数えると、終わりに足す前提の節と2回出たり、上の段の前提が入れ子の中の前提に負けて消えたりする)。
  * planOf は Doc が作ったブロックの Plan を返す。Plan のないブロックは Doc の外で描いたもので、黙って空の並びにせず落とす
  */
-export type DocPlan = { planOf: (b: DocBlock) => Plan; assumptions?: DocBlock }
+export type DocPlan = { planOf: (b: DocBlock) => Plan }
 export function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
   const plans = new Map<DocBlock, Plan>()
   let seen = new Set<string>()
@@ -124,7 +121,7 @@ export function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
     }
   }
   blocks.forEach(walk)
-  return { planOf: (b) => plans.get(b) ?? noPlan(), assumptions: blocks.find((b) => b.type === "assumptions") }
+  return { planOf: (b) => plans.get(b) ?? noPlan() }
 }
 export const noPlan = (): never => {
   throw new Error("並べるブロックの Plan がありません(文書の外で描いた)")

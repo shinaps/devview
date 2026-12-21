@@ -1,5 +1,4 @@
 import { usePageNavigation } from "./guide/usePageNavigation"
-import { AnswerSession, answerKey } from "./doc/Answers"
 import { ReaderFrame } from "./components/ReaderFrame"
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -43,30 +42,28 @@ function Shell() {
   }, [links.search])
 
   return (
-    <AnswerSession key={JSON.stringify([answerKey(data), model.spec.feature.id, model.spec.questions])}>
-      <div onClick={links.onClick} className={"flex h-full flex-col print:block print:h-auto" + (links.content ? "" : " max-md:h-auto")}>
-        <SkipLinks />
-        <ReaderFrame
-          nav={links.nav || (navigation && !links.content ? <PageNav heads={heads} /> : null)}
-          toolbar={<TopBar onSearch={openPalette} navigation={links.navigation} search={links.field} example={links.example} />}
-        >
-          <CopyMenu>
-            <SectionMenu>
-              {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
-              <main
-                ref={links.main}
-                tabIndex={links.content ? -1 : undefined}
-                onScrollEnd={links.onScrollEnd}
-                className={"min-h-0 min-w-0 flex-1 overflow-auto print:overflow-visible" + (links.content ? " outline-none" : " max-md:overflow-visible")}
-              >
-                <Doc heads={heads}>{links.content}</Doc>
-              </main>
-            </SectionMenu>
-          </CopyMenu>
-        </ReaderFrame>
-        <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
-      </div>
-    </AnswerSession>
+    <div onClick={links.onClick} className={"flex h-full flex-col print:block print:h-auto" + (links.content ? "" : " max-md:h-auto")}>
+      <SkipLinks />
+      <ReaderFrame
+        nav={links.nav || (navigation && !links.content ? <PageNav heads={heads} /> : null)}
+        toolbar={<TopBar onSearch={openPalette} navigation={links.navigation} search={links.field} example={links.example} />}
+      >
+        <CopyMenu>
+          <SectionMenu>
+            {/* 印刷では本文を内側の箱でスクロールさせず、ページの流れに戻す(箱の中のままだと、見えている1画面分だけが1ページに刷られる) */}
+            <main
+              ref={links.main}
+              tabIndex={links.content ? -1 : undefined}
+              onScrollEnd={links.onScrollEnd}
+              className={"min-h-0 min-w-0 flex-1 overflow-auto print:overflow-visible" + (links.content ? " outline-none" : " max-md:overflow-visible")}
+            >
+              <Doc heads={heads}>{links.content}</Doc>
+            </main>
+          </SectionMenu>
+        </CopyMenu>
+      </ReaderFrame>
+      <CommandPalette open={palette} onOpenChange={setPalette} returnTo={opener} />
+    </div>
   )
 }
 

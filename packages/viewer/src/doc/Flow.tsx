@@ -6,7 +6,6 @@ import { useSpecData } from "../lib/store"
 import { flowScenes, stepNumber, type Flow } from "@shinaps/devview-schema"
 import { NoTools, PartTools } from "@/components/PartTools"
 import { Play, Workflow } from "lucide-react"
-import { ImpactOf, ReviewOf } from "../components/parts"
 import { FlowSteps } from "../components/FlowSteps"
 
 /** 手順図の見出しと図 */
@@ -27,8 +26,6 @@ export function FlowBlock({ flow }: { flow: Flow }) {
                 {flow.steps.length}手順
               </span>
             )}
-            <ImpactOf id={flow.id} />
-            <ReviewOf id={flow.id} label />
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               {controls && open && (
                 <Button variant="outline" size="sm" data-play-open className="print:hidden" onClick={() => open({ flow: flow.id, play: true })}>

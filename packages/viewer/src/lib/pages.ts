@@ -26,7 +26,7 @@ export function otherPages(model: Pick<Model, "pages" | "page" | "refs" | "spec"
     if (p.id === model.page) continue
     const title = p.id ? p.title : model.spec.feature.title
     const blocks = parseDoc(p.doc)
-    const hs = pageHeadings(model, p.id, blocks)
+    const hs = pageHeadings(model, blocks)
     // 自動で足す節には本文の見出し行がなく、入れ子の見出しには文書内の ID がない。
     const written = hs.filter((h) => h.block !== "end" && blocks[h.block].type === "md")
     const topLevel = new Set(blocks)
@@ -111,7 +111,7 @@ export function pagePeek(
   if (!p) return undefined
   const title = p.id ? p.title : model.spec.feature.title
   const blocks = parseDoc(p.doc)
-  const hs = pageHeadings(model, p.id, blocks)
+  const hs = pageHeadings(model, blocks)
   if (hash) {
     if (model.placements.get(hash) === page) return { title, element: hash }
     const h = matchHeading(hs, hash)

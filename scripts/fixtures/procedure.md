@@ -2,16 +2,15 @@
 
 手続き名で呼ぶ API を足します。
 
-```devview Q-1
-```
+**金額の上限を設けるかを決めてください**
 
 ## 準備
 
 > [!IMPORTANT] 戻す基準
 > 登録のエラー率が 1% を超えたら、前の版に戻す。
 
-```devview assumptions
-```
+- Node 22・pnpm 9 が要る
+- DB の接続先は既存の環境変数を使う
 
 - [ ] `pnpm install` で依存を入れる
 - [ ] `pnpm dev` で動かす

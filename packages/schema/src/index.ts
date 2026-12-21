@@ -738,115 +738,12 @@ export const View = z.object({
 })
 export type View = z.infer<typeof View>
 
-export const Decision = z.object({
-  id: doc(Id, "D-n"),
-  title: Text,
-  why: Text.default(""),
-  alt: doc(Text.default(""), "採らなかった案"),
-  targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」"),
-})
-
-/** 未決事項の案。決めてほしい人が案を比べられるよう、長所と短所を1文ずつ */
-const QuestionOption = z.object({
-  title: Text,
-  pros: doc(Text.optional(), "長所(1文)"),
-  cons: doc(Text.optional(), "短所(1文)"),
-  values: doc(
-    z.record(Text, z.number()).optional(),
-    '比べる数(例: `{ "月額": 320000, "工数": 5 }`)。名前は未決事項の metrics に書いたもの。数のまま書く(桁区切りと単位は表が付ける)',
-  ),
-})
-/** 案を比べる数の項目。表では案ごとに行を、項目ごとに列を作る */
-const QuestionMetric = z.object({
-  name: doc(Text, "項目の名前(案の values の名前)"),
-  unit: doc(Text.optional(), "単位(例: `円`・`人日`・`ms`)。表の項目名の下に出す"),
-  better: doc(Better.optional(), "`lower` 小さいほど良い(既定) / `higher` 大きいほど良い。表で列ごとにいちばん良い値を太字にする(`higher` の列だけ見出しに「多いほど良い」と出す)"),
-})
-export const Question = z.object({
-  id: doc(Id, "Q-n"),
-  survey: doc(z.boolean().optional(), "希望や事実を尋ね、推奨を示さない質問"),
-  when: doc(z.object({ question: Id, option: z.number().int().positive() }).optional(), "先に置いた問いの案を選んだときだけ表示。question は Q-n、option は1から数える"),
-  target: doc(Id.optional(), "関係する要素の ID か「テーブル名.列名」(事業の判断など、合う要素がなければ書かない)"),
-  text: Text,
-  options: doc(z.array(QuestionOption), "比べてほしい案と、それぞれの長所・短所").default([]),
-  metrics: doc(
-    z.array(QuestionMetric).default([]),
-    "案を数で比べる項目(月額・工数・遅延など)。案の values と合わせて書くと、行が案・列が項目の表を出す(どの案にも値のない項目は出ない)",
-  ),
-  recommend: doc(z.number().int().min(1).optional(), "推す案の番号(options の1から)。案の下に「案n を推す。」と出す(推す案を示すのはこの1文だけ)"),
-  reason: doc(Text.optional(), "推す理由(1〜2文)。recommend と一緒に書く。「案n を推す。」に続けて出す"),
-  owner: doc(Text.optional(), "決める人か役割(依頼・材料から読み取れる人。依頼者なら `依頼者`、仕様の未定ならその作者。例: `PM`・`山田`。手掛かりがなければ `未定`)"),
-  due: doc(Text.optional(), "いつまでに決めてほしいか(依頼・材料の言葉のまま。例: `2026-12-20`・`木曜の定例`。なければ `未定`)"),
-})
-
-/**
- * 影響(波及・副作用)。ある操作やデータの変更が、別のデータ・処理・費用に波及すること
- * (例: 列を更新すると AI で作った内容が消え、次のアクセスで作り直される)。細部を読まないと見落とすので、概要の先頭と対象の要素に出す。
- * 元に戻せないもの・一部しか戻せないものは、ビューアが強い色で出す。cost は札で知らせるが、戻せるなら強い色にはしない(危険度は戻せるかで決まる)
- */
-export const Impact = z.object({
-  id: doc(Id, "I-n"),
-  when: doc(Text, "きっかけ"),
-  then: doc(Text, "起きること"),
-  why: Text.default(""),
-  scope: doc(Text.default(""), "範囲: どのデータの何件に効くか"),
-  // 以前の true / false もそのまま読む(true は yes、false は no)
-  reversible: doc(
-    z
-      .union([z.enum(["yes", "partial", "no"]), z.boolean()])
-      .transform((v) => (v === true ? "yes" : v === false ? "no" : v))
-      .optional(),
-    "元に戻せるか: `yes` / `partial`(一部だけ) / `no`。わからなければ書かない",
-  ),
-  reversibleWhy: doc(Text.default(""), "戻せる・戻せない理由や、戻すときの手順(1文)"),
-  cost: doc(Text.default(""), "費用・負荷の増減(例: `月額 +12万円`・`月額 -38万円(試算)`)。増減が分かるように書く"),
-  targets: doc(z.array(Id).default([]), "任意の ID か「テーブル名.列名」。きっかけ側と受ける側の両方"),
-})
-
-/**
- * 実装レビュー。承認した設計で実装したあと、エージェントが要素ごとに設計どおりかを書き足す。
- * 照合はコードの解析ではなくエージェント(LLM)の読みで行う。特定の言語やクラウドに寄せないため。
- */
-export const ReviewStatus = z.enum(["ok", "diff", "missing"])
 /** コードの場所。diff は差分の一部(unified 形式の行: 先頭が + - 空白、@@ の見出しも可)で、ビューアがそのまま色付きで出す */
 export const CodeRef = z.object({
   path: doc(Text, "リポジトリのルートからの相対パス"),
   line: z.number().int().positive().optional(),
   diff: doc(Text.optional(), "unified 形式の、判断に要る部分"),
 })
-export const ReviewItem = z.object({
-  target: doc(Id, "要素の ID"),
-  status: ReviewStatus,
-  note: doc(Text.default(""), "ok なら確かめた根拠(測った値など)、diff なら設計とどう違うか、missing なら何が残っているか"),
-  code: z.array(CodeRef).default([]),
-})
-/** 人が重点的に見るべき観点。impact は、設計の impacts に書いていない影響(波及・副作用)がコードにあったもの */
-export const FocusAspect = z.enum(["ux", "design", "extensibility", "performance", "security", "data", "reliability", "cleanup", "impact"])
-/**
- * 差分全体から、人が重点的に見る所(レビューの注目点)だけを抜き出したもの。
- * コメントや整形のような判断の要らない変更は入れず、体験・設計・拡張性・性能などに効く所だけを選ぶ。
- */
-export const Focus = z.object({
-  id: doc(Id, "R-n"),
-  title: Text,
-  aspect: FocusAspect,
-  why: doc(Text.default(""), "なぜ見るべきか、何に効くか"),
-  ask: doc(Text.optional(), "人に決めてほしいこと。書くとカードの ID がオレンジになり、題のすぐ下に出る。title・why と同じことを書かない"),
-  targets: doc(z.array(Id).default([]), "関係する設計の要素の ID か「テーブル名.列名」"),
-  code: doc(z.array(CodeRef).default([]), "照らし合わせる箇所を読む順に"),
-})
-const Review = doc(
-  z.object({
-    updated: Text.default(""),
-    source: doc(Text.optional(), "ブランチ・コミット・PR"),
-    summary: doc(Text.optional(), "実装の全体像を1〜2文"),
-    focus: doc(z.array(Focus).default([]), "既存の指摘への参照用。新しい指摘は本文に箇条書き"),
-    omitted: doc(Text.optional(), "判断の要らない変更の要約"),
-    items: doc(z.array(ReviewItem).default([]), "設計との照合"),
-  }),
-  "実装後に足す",
-)
-
 export const Spec = z.object({
   specVersion: internal(z.string().optional()),
   feature: doc(
@@ -867,14 +764,6 @@ export const Spec = z.object({
   flows: z.array(Flow).default([]),
   endpoints: z.array(Endpoint).default([]),
   data: z.object({ tables: z.array(Table).default([]), buckets: z.array(Bucket).default([]) }).default({ tables: [], buckets: [] }),
-  decisions: doc(z.array(Decision), "既存の決定への参照用。新規の結論と理由は本文へ").default([]),
-  impacts: doc(z.array(Impact), "既存の図や表からの参照用。影響範囲と復旧可否は本文へ").default([]),
-  questions: z.array(Question).default([]),
-  assumptions: doc(
-    z.array(Text),
-    "新規の前提は本文に箇条書き。既存の前提は文書に `` ```devview assumptions `` を置けばその所に、置かなければ文書の終わりに「前提」として必ず出るので、本文に書き写さない",
-  ).default([]),
-  review: Review.optional(),
   // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
   models: doc(z.array(ClassModel), "クラス図・ドメインモデル").default([]),
   views: doc(z.array(View), "段階に添付する図。手順(steps)・コンポーネント(components)の attach で添付し、本文では [[V-n]] でも押せる").default([]),
@@ -1059,23 +948,6 @@ export function primaryKey(t: { columns: Pick<Column, "name" | "key" | "change">
 }
 export type Table = z.infer<typeof Table>
 export type Bucket = z.infer<typeof Bucket>
-export type Decision = z.infer<typeof Decision>
-export type Impact = z.infer<typeof Impact>
-export type Question = z.infer<typeof Question>
-export type ReviewItem = z.infer<typeof ReviewItem>
-// 名前だけの「設計どおり」は冒頭の件数に含め、一覧とジャンプ先は判断材料のある行に限る。
-export function hasReviewRow(item: ReviewItem) {
-  return item.status !== "ok" || item.note.trim().length > 0
-}
-
-export function visibleMetrics(q: Question) {
-  // どの案にも値のない項目は列ごと出さない(「—」だけの列は比べる材料にならない。check が知らせる)。
-  // 値のある項目が1つもなければ、表ではなく案の一覧で出す
-  return q.metrics.filter((m) => q.options.some((o) => o.values?.[m.name] !== undefined))
-}
-
-export type ReviewStatusKind = z.infer<typeof ReviewStatus>
-export type Focus = z.infer<typeof Focus>
 export type CodeRef = z.infer<typeof CodeRef>
 export type ChangeKind = z.infer<typeof Change>
 export type ComponentKind = z.infer<typeof Kind>
@@ -1099,19 +971,6 @@ export interface Validation {
 export const CHANGE_LABEL: Record<z.infer<typeof Change>, string> = { new: "新規", modified: "変更", removed: "削除" }
 /** 障害の振り返りでのコンポーネントの状態の呼び名(箱の札・凡例・札の幅の見積もりで同じ言葉を使う) */
 export const STATUS_LABEL: Record<ComponentStatus, string> = { down: "障害", degraded: "劣化" }
-/** 注目点の観点の呼び名。ビューアの見出しとスキルで同じ言葉を使う */
-export const ASPECT_LABEL: Record<z.infer<typeof FocusAspect>, string> = {
-  ux: "体験",
-  design: "設計",
-  extensibility: "拡張性",
-  performance: "性能",
-  security: "セキュリティ",
-  data: "データ",
-  reliability: "信頼性",
-  cleanup: "削除・整理",
-  impact: "設計にない影響",
-}
-
 /**
  * ID を持つ要素の種類と、データのどこにあるか。参照は名前空間を分けずに1つの ID で引くので、
  * ID の集め方・重複の検査・ビューアの参照表は、すべてこの一覧から作る(種類を足すときはここだけ直す)
@@ -1124,9 +983,6 @@ const ELEMENTS = [
   { section: "endpoints", kind: "endpoint", key: "id", changeable: true, list: (s: Spec) => s.endpoints },
   { section: "data.tables", kind: "table", key: "name", changeable: true, list: (s: Spec) => s.data.tables },
   { section: "data.buckets", kind: "bucket", key: "name", changeable: true, list: (s: Spec) => s.data.buckets },
-  { section: "decisions", kind: "decision", key: "id", list: (s: Spec) => s.decisions },
-  { section: "impacts", kind: "impact", key: "id", list: (s: Spec) => s.impacts },
-  { section: "questions", kind: "question", key: "id", list: (s: Spec) => s.questions },
   { section: "models", kind: "model", key: "id", list: (s: Spec) => s.models },
   { section: "views", kind: "view", key: "id", list: (s: Spec) => s.views },
 ] as const
@@ -1246,25 +1102,18 @@ export function endpointLinks(e: Endpoint) {
   return { links, components: new Set([e.component, ...links.flatMap((k) => [k.from, k.to])]) }
 }
 
-/** データと文書が指すコードの場所すべて(実装レビューの注目点・照合と、文書の差分)を、検証パス付きで */
+/** 文書の差分で示すコードの場所と検証パス */
 export function specCodes(spec: Spec, blocks = specBlocks(spec)) {
-  const review = spec.review
-  return [
-    ...(review?.focus ?? []).flatMap((f, i) => f.code.map((code, j) => ({ code, path: `review.focus.${i}.code.${j}` }))),
-    ...(review?.items ?? []).flatMap((r, i) => r.code.map((code, j) => ({ code, path: `review.items.${i}.code.${j}` }))),
-    ...allBlocks(blocks).flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `文書 ${b.line} 行目` }] : [])),
-  ]
+  return [...allBlocks(blocks).flatMap((b) => (b.type === "diff" ? [{ code: b.code, path: `文書 ${b.line} 行目` }] : []))]
 }
 
 /**
  * 文書の中身。Markdown の地の文と、埋め込みのブロックに分ける。check とビューアが同じ読み方をするよう、ここだけで読む。
  * - ```devview E-1 api photos users``` : 見せたい要素の ID を並べるだけ。描く部品は ID の種類で決まる(embedGroups):
- *   コンポーネント・ゾーンは1枚の構成図(強調付き)、外部キーでつながったテーブルは ER図、ほかはその種類のカード。注目点(R-n)も指せる
  * - ```devview components``` / ```devview tables``` : 全体の構成図 / すべてのテーブルの ER図
  * - ```devview``` + 中身の JSON(zones・components・connections) : データとは別の構成図をその場で描く
  * - ```diff path/to/file.ts:58``` + 中身(unified 形式) : 左右に並べた差分
  * - ```devview api``` : 種類の名前を1つだけ書くと一覧(LIST_KINDS)。データにあるその種類の要素を並べる
- * - ```devview assumptions``` : データの前提(assumptions)をそこに出す。置かなければ文書の終わりに出る
  * - ```timeline``` + 「時刻 出来事」か「時刻 | 段階 | 出来事」の行 : 時系列(段階は検知・対処などの任意の札)
  * - ```states``` + 「状態 -> 状態: きっかけ」の行 : 状態遷移図(「column: テーブル名.列名」の行で、状態を持つ列と結ぶ。[*] は始まり・終わりの印)
  * - ```tree``` + 字下げしたパスの行(後ろに + / ~ / - と説明) : ファイルツリー
@@ -1284,7 +1133,6 @@ export type DocBlock = (
   | { type: "md"; text: string; line: number }
   | { type: "embed"; ids: string[]; line: number }
   | { type: "list"; what: ListKind; line: number }
-  | { type: "assumptions"; line: number }
   | { type: "timeline"; items: TimelineItem[]; line: number }
   | { type: "arch"; ids: string[]; inline?: string; line: number }
   | { type: "er"; ids: string[]; line: number }
@@ -1298,10 +1146,9 @@ export type DocBlock = (
   | { type: "compare"; condition: string; heads: string[]; sides: string[]; parts: DocBlock[][]; closedBy?: string; line: number }
   | {
       type: "select"
-      presentation?: "deck" | "directory"
+      presentation?: "deck"
       overview?: boolean
       handout?: boolean
-      columns?: string[]
       title: string
       items: SelectItem[]
       lead: string
@@ -1321,7 +1168,7 @@ export type DocBlock = (
   unclosed?: true
 }
 export type StateEdge = { from: string; to: string; label: string }
-/** 見本・スライド・比較一覧の項目1つ。name は表示名、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
+/** 見本・スライドの項目1つ。name は表示名、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
 const slideLayouts = ["cover", "media", "compare", "stack", "focus", "feature", "quote"] as const
 export type SelectItem = {
   name: string
@@ -1332,7 +1179,6 @@ export type SelectItem = {
   contents?: boolean
   notes?: string
   layout?: (typeof slideLayouts)[number]
-  values?: string[]
   split?: number
   parts: DocBlock[]
   line: number
@@ -1526,13 +1372,9 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
   // データは、本文の大きさのカードに出る要素だけを照らす(コンポーネント・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
   // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
   const shown = {
-    questions: spec.questions,
-    decisions: spec.decisions,
-    impacts: spec.impacts,
     stories: spec.stories,
     endpoints: spec.endpoints,
     tables: spec.data?.tables,
-    review: spec.review ? [spec.review] : [],
   }
   for (const [k, v] of Object.entries(shown))
     for (const x of (v ?? []) as { id?: string; name?: string }[]) places.push({ at: `データ(${x.id ?? x.name ?? k})`, hay: statKey(JSON.stringify(x)) })
@@ -1593,7 +1435,7 @@ const partUnit = (u: string | undefined) => {
  * 照らすのは部品が値として描く数だけで、しきい値・目標の線や系列名・ラベルは照らさない(「目標 300ms」は読み上げではない)。
  * 指標のカードは statDuplicates が照らすので外す。1桁の整数は偶然に重なりやすいので外す。「約」を付けた数は、部品の値を書いた桁で丸めて照らす
  */
-export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; values: string[]; at: string }[] {
+export function proseRepeats(blocks: DocBlock[]): { line: number; values: string[]; at: string }[] {
   const nums: { unit: string; value: number; at: string }[] = []
   const put = (value: number | null | undefined, unit: string | undefined, at: string) => {
     const u = partUnit(unit)
@@ -1610,8 +1452,6 @@ export function proseRepeats(spec: Spec, blocks: DocBlock[]): { line: number; va
     if (b.type === "figure" && b.figure.kind === "sankey") b.figure.links.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `サンキー(${b.line} 行目)`))
     if (b.type === "figure" && b.figure.kind === "pie") b.figure.slices.forEach((x) => put(x.value, (b.figure as { unit: string }).unit, `円グラフ(${b.line} 行目)`))
   }
-  for (const q of spec.questions)
-    for (const o of q.options) for (const [k, v] of Object.entries(o.values ?? {})) put(v, q.metrics.find((m) => m.name === k)?.unit, `${q.id} の案の数`)
   if (!nums.length) return []
   const out: { line: number; values: string[]; at: string }[] = []
   const re = new RegExp(`(約\\s*)?(?<![\\d.,/:#vV-])(\\d[\\d,]*(?:\\.\\d+)?)\\s*(${PROSE_UNIT_RE})(?![A-Za-z])`, "g")
@@ -1689,17 +1529,12 @@ const REPEAT_KINDS: [string, string][] = [
   ["components", "構成図"],
   ["zones", "構成図"],
   ["tables", "テーブル"],
-  ["questions", "未決事項"],
-  ["decisions", "判断"],
-  ["impacts", "影響"],
   ["stories", "ストーリー"],
   ["models", "クラス図"],
   ["views", "段階の図"],
-  ["focus", "レビューの注目点"],
 ]
 function repeatElements(spec: Spec, ids: string[]): { name: string; entries: string[] } {
-  const lists = (k: string) =>
-    ((k === "tables" ? spec.data?.tables : k === "focus" ? spec.review?.focus : (spec as Record<string, unknown>)[k]) ?? []) as { id?: string; name?: string }[]
+  const lists = (k: string) => ((k === "tables" ? spec.data?.tables : (spec as Record<string, unknown>)[k]) ?? []) as { id?: string; name?: string }[]
   let name = ""
   const entries: string[] = []
   for (const [k, label] of REPEAT_KINDS)
@@ -1770,9 +1605,9 @@ function repeatUnits(spec: Spec, blocks: DocBlock[]): RepeatUnit[] {
           out.push(cur)
         }
       })
-    } else if (b.type === "code" || b.type === "diff" || b.type === "assumptions") out.push({ kind: "stop", text: "", line: b.line })
+    } else if (b.type === "code" || b.type === "diff") out.push({ kind: "stop", text: "", line: b.line })
     else if (b.type === "embed" || (b.type === "arch" && !b.inline) || b.type === "er" || b.type === "list") {
-      const ids = b.type === "list" ? [b.what === "data" ? "tables" : b.what === "api" ? "endpoints" : b.what === "review" ? "focus" : b.what] : b.ids
+      const ids = b.type === "list" ? [b.what === "data" ? "tables" : b.what === "api" ? "endpoints" : b.what] : b.ids
       const el = repeatElements(spec, ids)
       out.push({ kind: "part", text: el.entries.join("\n"), line: b.line, name: b.type === "er" ? "ER図" : el.name, entries: el.entries })
     } else {
@@ -1811,7 +1646,7 @@ export function partRepeats(
   limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES },
 ): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
   const out: { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] = []
-  // 前後の比較の左右・見本・スライド・比較一覧の項目の文は、それぞれの中で隣り合いを見る
+  // 前後の比較の左右・見本・スライドの項目の文は、それぞれの中で隣り合いを見る
   const seqs: DocBlock[][] = [blocks]
   for (const b of allBlocks(blocks)) {
     if (b.type === "compare") seqs.push(...b.parts)
@@ -2150,7 +1985,6 @@ export const highlightedCodes = (spec: Spec, blocks = specBlocks(spec)): { path:
         : [],
     ),
     ...allBlocks([...blocks, ...details]).flatMap((b) => (b.type === "diff" ? sides(b.code) : b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
-    ...[...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((r) => r.code.flatMap(sides)),
   ]
 }
 
@@ -2185,7 +2019,7 @@ function compareSplit(body: string[]): number {
   return -1
 }
 
-/** 見本・スライド・比較一覧の項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
+/** 見本・スライドの項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
 const SELECT_ITEM = /^-{3,}\s+(\S.*?)\s*$/
 
 /**
@@ -2197,8 +2031,8 @@ function parseSelect(
   base: number,
   lang: string,
   heading: string,
-): Pick<Extract<DocBlock, { type: "select" }>, "title" | "items" | "lead" | "presentation" | "overview" | "handout" | "columns"> {
-  const [title, ...columns] = lang === "directory" ? heading.split("|").map((x) => x.trim()) : [heading.trim()]
+): Pick<Extract<DocBlock, { type: "select" }>, "title" | "items" | "lead" | "presentation" | "overview" | "handout"> {
+  const title = heading.trim()
   const cuts: { at: number; name: string }[] = []
   let inner = ""
   body.forEach((l, k) => {
@@ -2214,7 +2048,7 @@ function parseSelect(
   const items = cuts.map((c, n): SelectItem => {
     const lines = body.slice(c.at + 1, cuts[n + 1]?.at ?? body.length)
     const line = base + c.at + 1
-    const [name, ...values] = lang === "directory" ? c.name.split("|").map((x) => x.trim()) : [c.name]
+    const name = c.name
     let offset = 0
     const meta: Pick<SelectItem, "notes" | "layout" | "chapter" | "subtitle" | "detail" | "takeaway"> = {}
     if (lang === "deck") {
@@ -2236,9 +2070,9 @@ function parseSelect(
     const mid = lang === "deck" ? compareSplit(lines) : -1
     const parts = parseDoc((mid < 0 ? lines : lines.slice(0, mid)).join("\n"), line + offset)
     if (mid >= 0) return { name, line, ...meta, split: parts.length, parts: [...parts, ...parseDoc(lines.slice(mid + 1).join("\n"), line + offset + mid + 1)] }
-    return { name, line, ...meta, parts, ...(lang === "directory" ? { values } : {}) }
+    return { name, line, ...meta, parts }
   })
-  const presentation = lang === "directory" || lang === "deck" ? lang : undefined
+  const presentation = lang === "deck" ? lang : undefined
   const intro = body.slice(0, cuts[0]?.at ?? body.length)
   let lead = intro.join("\n")
   // 表示・検索・画像保存でページ番号が一致するよう、目次も一枚として扱う。
@@ -2260,7 +2094,6 @@ function parseSelect(
     ...(handout ? { handout: true } : {}),
     ...(overview ? { overview: true, lead: "" } : { lead }),
     ...(presentation ? { presentation } : {}),
-    ...(lang === "directory" ? { columns } : {}),
   }
 }
 
@@ -2324,11 +2157,9 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
             ? { type: "arch", ids: [], line }
             : words.length === 1 && words[0] === "tables"
               ? { type: "er", ids: [], line }
-              : words.length === 1 && words[0] === "assumptions"
-                ? { type: "assumptions", line }
-                : words.length === 1 && hasKey(LIST_KINDS, words[0])
-                  ? { type: "list", what: words[0], line }
-                  : { type: "embed", ids: words, line },
+              : words.length === 1 && hasKey(LIST_KINDS, words[0])
+                ? { type: "list", what: words[0], line }
+                : { type: "embed", ids: words, line },
       )
     else if (lang === "preview") out.push({ type: "preview", url: rest.trim(), title: body[0]?.trim() ?? "", description: body.slice(1).join(" ").trim(), line })
     else if (lang === "flowchart") out.push(parseFlowchart(body, words, line))
@@ -2375,7 +2206,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
         parts: [parseDoc(sides[0], line), parseDoc(sides[1], line + at + 1)],
         ...(closedBy ? { closedBy } : {}),
       })
-    } else if (lang === "select" || lang === "deck" || lang === "directory") {
+    } else if (lang === "select" || lang === "deck") {
       const closedBy = innerFenceClash(body, fence)
       out.push({ type: "select", line, ...parseSelect(body, line, lang, rest), ...(closedBy ? { closedBy } : {}) })
     } else if (lang === "image") out.push({ type: "image-notes", line, ...parseImageNotes(body, line) })
@@ -2394,7 +2225,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
   return out
 }
 
-/** 文書のブロックと、前後の比較の左右・見本・スライド・比較一覧の項目の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+/** 文書のブロックと、前後の比較の左右・見本・スライドの項目の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
   blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "select" ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))] : [b]))
 /**
@@ -2528,35 +2359,6 @@ export const slug = (text: string) =>
 /** 見出しの文字どうしを、空白・記号・大文字小文字を無視して比べるための形(リンクに「#手順A」と書いても「手順 A」へ飛べるように) */
 export const looseHeading = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
 
-/** 見出しより前に置いた未決事項の部品の前に、ビューアが足す見出し */
-export const QUESTIONS_HEAD = "決めてほしいこと"
-/** 前提の置き場所を書かなかった文書の終わりに、ビューアが足す節の見出し */
-export const ASSUMPTIONS_HEAD = "前提"
-
-/**
- * 最初の見出しより前に置いた未決事項の部品(```devview Q-1 や ```devview questions)のブロックの番号。なければ -1。
- * 文書の冒頭で「決めてほしいこと」を先に見せる書き方はよくあるが、見出しがないと目次から辿れないので、目次に項目を足す。
- * 見出しの下に置いた部品は、その見出しから辿れるので足さない
- */
-export function headlessQuestions(spec: Pick<Spec, "questions">, blocks: DocBlock[]): number {
-  const ids = new Set(spec.questions.map((q) => q.id))
-  for (let i = 0; i < blocks.length; i++) {
-    const b = blocks[i]
-    if (b.type === "md" && headingsOf(b.text).length) return -1
-    if ((b.type === "embed" && b.ids.some((id) => ids.has(id))) || (b.type === "list" && b.what === "questions")) return i
-  }
-  return -1
-}
-
-/**
- * ビューアが自動で足す節。questions は見出しを足す未決事項のブロックの番号(なければ -1)、end は文書の終わりに前提の節を足すか
- * (データに前提があり、書き手が置き場所 ```devview assumptions を選ばなかったとき)。
- * 本文の描画と目次と check のリンクの確かめが、すべてこれで決める(別々に決めると、目次にあって本文にない見出しや、その逆ができる)
- */
-export function autoSections(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], endAllowed = true) {
-  return { questions: headlessQuestions(spec, blocks), end: endAllowed && spec.assumptions.length > 0 && !blocks.some((b) => b.type === "assumptions") }
-}
-
 /** 見出しの id にしない名前(ビューアが使う要素の id とぶつかると、その要素を見失う) */
 const RESERVED_HEAD_IDS = ["root"]
 
@@ -2578,17 +2380,10 @@ export type DocHeading = { level: number; text: string; id: string; block: numbe
 
 /**
  * 文書の見出し(ビューアが自動で足す節の見出しも含む)と id。id は文書の中で一意にする(同じ見出しが2つ目からは -2・-3 を付ける)。
- * taken(要素の ID・注目点の ID)とも重ねない。# の行き先は要素を先に探すので、「## API」の id が api だと見出しではなく api の部品へ送ってしまう
+ * taken(要素の ID)とも重ねない。# の行き先は要素を先に探すので、「## API」の id が api だと見出しではなく api の部品へ送ってしまう
  */
-export function docHeadings(spec: Pick<Spec, "questions" | "assumptions">, blocks: DocBlock[], taken: Iterable<string>, endAllowed = true): DocHeading[] {
-  const auto = autoSections(spec, blocks, endAllowed)
-  const raw = [
-    ...blocks.flatMap((b, i) => [
-      ...(i === auto.questions ? [{ level: 2, text: QUESTIONS_HEAD, block: i }] : []),
-      ...(b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : []),
-    ]),
-    ...(auto.end ? [{ level: 2, text: ASSUMPTIONS_HEAD, block: "end" as const }] : []),
-  ]
+export function docHeadings(blocks: DocBlock[], taken: Iterable<string>) {
+  const raw = blocks.flatMap((b, i) => (b.type === "md" ? headingsOf(b.text).map((h) => ({ ...h, block: i })) : []))
   const used = new Set([...RESERVED_HEAD_IDS, ...taken])
   return raw.map((h) => {
     const base = slug(h.text) || "section"
@@ -2837,10 +2632,6 @@ export const LIST_KINDS = {
   api: { label: "API", ids: (s: Spec) => s.endpoints.map((x) => x.id) },
   stories: { label: "ストーリー・手順図", ids: (s: Spec) => [...s.stories.map((x) => x.id), ...s.flows.map((x) => x.id)] },
   data: { label: "テーブル・バケット", ids: (s: Spec) => [...s.data.tables.map((x) => x.name), ...s.data.buckets.map((x) => x.name)] },
-  impacts: { label: "影響", ids: (s: Spec) => s.impacts.map((x) => x.id) },
-  decisions: { label: "判断", ids: (s: Spec) => s.decisions.map((x) => x.id) },
-  questions: { label: "未決事項", ids: (s: Spec) => s.questions.map((x) => x.id) },
-  review: { label: "実装レビューの結果", ids: (s: Spec) => [...(s.review?.focus.map((x) => x.id) ?? []), ...(s.review?.items.map((x) => x.target) ?? [])] },
 } as const
 export type ListKind = keyof typeof LIST_KINDS
 
@@ -2920,9 +2711,8 @@ function bareIds(b: DocBlock): string[] {
 /**
  * 文書に出てくる要素の ID(埋め込み・構成図・一覧・文の中の [[ID]])。データに書いたのに文書に出てこない要素を見つけるのに使う。
  * chips を false にすると、文の中の [[ID]](名前のチップだけで、中身は出ない)を数えない。
- * review を false にすると、実装レビューの結果の一覧(照合の行に名前が出るだけ)を数えない
  */
-function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true, review = true): Set<string> {
+function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true): Set<string> {
   const out = new Set<string>()
   const ids = collectIds(spec)
   for (const b of allBlocks(blocks)) {
@@ -2932,7 +2722,7 @@ function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true, review
     if (b.type === "arch" && !b.inline) (b.ids.length ? b.ids : [...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id)]).forEach((id) => out.add(id))
     // 何も書かない ER図は、すべてのテーブルを出す
     if (b.type === "er") (b.ids.length ? b.ids : spec.data.tables.map((t) => t.name)).forEach((id) => out.add(id))
-    if (b.type === "list" && (review || b.what !== "review")) LIST_KINDS[b.what].ids(spec).forEach((id) => out.add(id))
+    if (b.type === "list") LIST_KINDS[b.what].ids(spec).forEach((id) => out.add(id))
     if (chips) [...chipIds(b), ...bareIds(b).filter((id) => ids.has(id))].forEach((id) => out.add(id))
   }
   // ストーリーと手順図は1つの部品なので、どちらを置いても両方が描かれる
@@ -3047,8 +2837,6 @@ function envValuesShown(lines: string[]): string[] {
   return [...names]
 }
 
-/** 注目点は、人が判断すべき所だけに絞る(多いと大事な所が埋もれる) */
-const MAX_FOCUS = 7
 /** 差分は判断に要る部分だけ。1か所がこれより長いと、要点を探す手間が増える */
 const MAX_DIFF_LINES = 40
 /** 文書の全体の字数(囲みの部品を除き、表・注記・チェックリストは含む。docProse)の上限。1ページで読み切れる長さに収め、細部は埋め込んだ部品に任せる */
@@ -3111,6 +2899,8 @@ export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "
     return { error: INLINE_SHAPE }
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: INLINE_SHAPE }
+  const removed = removedData(raw)
+  if (removed.length) return { error: removed.map((x) => x.message).join(" / ") }
   const obj = raw as { components?: unknown; zones?: unknown; connections?: unknown; flows?: unknown }
   const flowsRaw = obj.flows
   const kind = Array.isArray(flowsRaw) && flowsRaw.length > 0 ? "flow" : "arch"
@@ -3217,9 +3007,6 @@ const KIND_NAME: Record<ElementKind, string> = {
   endpoint: "API",
   table: "テーブル",
   bucket: "バケット",
-  decision: "判断",
-  impact: "影響",
-  question: "未決事項",
   model: "クラス図",
   view: "図(views)",
 }
@@ -3231,6 +3018,12 @@ const KIND_NAME: Record<ElementKind, string> = {
  * 代わりの表現には、カタログの表現のキー(`flow` など)を添える(書き手がキーで覚えていても、名前で覚えていても引けるように)
  */
 const REMOVED_PARTS: Record<string, [name: string, instead: string]> = {
+  questions: ["未決事項", "問いと推奨理由は本文、選択肢は表"],
+  decisions: ["判断", "採用した案と理由を本文"],
+  impacts: ["影響", "対象と影響、復旧方法を本文か表"],
+  review: ["実装レビュー", "指摘とコードの場所を本文か表"],
+  assumptions: ["前提", "本文の箇条書き"],
+  "```directory": ["比較一覧", "候補を行、比較条件を列にした Markdown の表"],
   activities: ["アクティビティ図(泳ぎ線)", "手順図 `flow`(部品カタログ catalog.md の「手順図」の節。分岐(when)・並列(parallel)はその節の書けること。データの flows)"],
   usecases: ["ユースケース図", "目的を本文に添えた手順図 `flow`(部品カタログ catalog.md の「手順図」の節)と、受け入れ条件のチェックリスト `checklist`"],
   requirements: ["要件図", "決定は本文、選択肢は表 `md-table`(部品カタログ catalog.md の「表」の節)、作業はチェックリスト `checklist`(「チェックリスト」の節)"],
@@ -3260,7 +3053,7 @@ export function removedPart(key: string): string | undefined {
   return r && `${r[0]}はありません。${r[1]}で書いてください`
 }
 
-/** データに残ったなくした部品(箱と線の図の項目と、クラス図のオブジェクトの箱)。スキーマの検証より先に拾い、スキーマの読めないという誤りの代わりに出す */
+/** データに残ったなくした部品(文書の項目と、クラス図のオブジェクトの箱)。スキーマの検証より先に拾い、スキーマの読めないという誤りの代わりに出す */
 function removedData(raw: unknown): Issue[] {
   if (!raw || typeof raw !== "object") return []
   const r = raw as { models?: unknown }
@@ -3623,11 +3416,7 @@ export function validate(raw: unknown): Validation {
     t.accessedBy.forEach((a, j) => need(comps.has(a), `data.tables.${i}.accessedBy.${j}`, noComp(a, "accessedBy")))
   })
   spec.data.buckets.forEach((b, i) => need(comps.has(b.store), `data.buckets.${i}.store`, noStore(b.store)))
-  // 要素や列を指す欄(判断・影響・未決事項・注目点)は、どれも要素の ID か「テーブル名.列名」を受け付ける(欄ごとに指し方を変えない)
   const columns = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
-  const target = (t: string, path: string) =>
-    need(all.has(t) || columns.has(t), path, `参照 "${t}" がありません(要素ID か「テーブル名.列名」)。${candidates([...all, ...columns], t)}`)
-  spec.decisions.forEach((d, i) => d.targets.forEach((t, j) => target(t, `decisions.${i}.targets.${j}`)))
   // 外部キーの参照先は、テーブルか「テーブル名.列名」
   const tableNames = new Set(spec.data.tables.map((t) => t.name))
   spec.data.tables.forEach((t, i) =>
@@ -3647,79 +3436,6 @@ export function validate(raw: unknown): Validation {
         )
     }),
   )
-  spec.impacts.forEach((x, i) => x.targets.forEach((t, j) => target(t, `impacts.${i}.targets.${j}`)))
-  spec.questions.forEach((q, i) => q.target && target(q.target, `questions.${i}.target`))
-  // 「〜か、〜か」は事実確認でも現れるので、選択肢があると決めつけない。
-  spec.questions.forEach(
-    (q, i) =>
-      !q.options.length &&
-      /か[、,].+か[。?？]?\s*$/.test(q.text) &&
-      warnings.push({
-        path: `questions.${i}`,
-        message: `${q.id} に選択肢がある場合は、案を options(title・pros・cons)に、推す案を recommend に、理由を reason に書いてください。事実確認や承認だけなら本文や注記に書けます`,
-      }),
-  )
-  // 番号と根拠は対で表示する。案の違いが名前から分からないと、推す対象を特定できない。
-  spec.questions.forEach((q, i) => {
-    const path = `questions.${i}`
-    if (q.survey) need(!q.recommend && !q.reason, path, "希望や事実を尋ねる survey に推奨案や推奨理由は指定できません")
-    if (q.when) {
-      const parent = spec.questions.slice(0, i).find((x) => x.id === q.when?.question)
-      need(!!parent && q.when.option <= parent.options.length, path + ".when", "分岐には先に定義した問いのIDと、実在する案番号を指定してください")
-    }
-    if (q.reason && !q.recommend) warnings.push({ path: path + ".reason", message: `${q.id} に推す理由(reason)がありますが、推す案(recommend)がありません` })
-    if (q.recommend && q.recommend <= q.options.length && !q.reason?.trim())
-      warnings.push({
-        path: path + ".reason",
-        message: `${q.id} の案${q.recommend}を推す理由(reason)を、材料にある判断基準と結び付けてください。決め手が不明なら何を確かめるかを書いてください`,
-      })
-    const names = new Set<string>()
-    q.options.forEach((o, j) => {
-      const name = o.title.trim()
-      if (names.has(name))
-        warnings.push({ path: `${path}.options.${j}.title`, message: `${q.id} の案名「${name}」が重複しています。違いが分かる名前にするか、同じ案をまとめてください` })
-      names.add(name)
-    })
-  })
-  // 長所か短所の欠けた案は、カードで片側だけが並び、推す理由が対案と何で分かれるのかを読み手が確かめられない(評価で Codex の文書に多かった。
-  // 3つとも空のときだけでは一度も鳴らず、片方だけ空の案が残った)。比べる数(values)があれば数で比べられるので外す
-  spec.questions.forEach(
-    (q, i) =>
-      !q.survey &&
-      q.options.length >= 2 &&
-      q.options.forEach(
-        (o, j) =>
-          (!o.pros || !o.cons) &&
-          !Object.keys(o.values ?? {}).length &&
-          warnings.push({
-            path: `questions.${i}.options.${j}`,
-            message: `${q.id} の案「${o.title}」に長所(pros)か短所(cons)がありません(比べる数 values があればよい)。推す案と何で分かれるかを、文書にある数で書いてください`,
-          }),
-      ),
-  )
-  // 推す案のない未決事項は、読み手が案を比べ直すところから始めることになる。多くは材料に決め手がない未決事項(仕様の未定・実測がない)で、
-  // 埋めることだけを急かすと根拠のない推しを作るので、仮の推しと、決め手になる測り方を理由に書かせる
-  spec.questions.forEach(
-    (q, i) =>
-      !q.survey &&
-      q.options.length >= 2 &&
-      !q.recommend &&
-      !q.reason &&
-      warnings.push({
-        path: `questions.${i}.recommend`,
-        message: `${q.id} に推す案(recommend)がありません。材料に決め手がなければ、仮の推しを recommend に、決め手になる測り方(何が分かれば決まるか)を reason に書いてください`,
-      }),
-  )
-  // 決める人と期限のない未決事項は、誰がいつ答えるかが読めず止まる。ただし埋めることを促すと、warn を消すために材料にない人・日付を作る
-  // (評価で複数のケースが作った)。材料の言葉のまま書かせ、なければ「未定」で通す。期限が分からないことは未決事項を消す理由にならない
-  spec.questions.forEach((q, i) => {
-    const lack = [!q.owner && "決める人(owner)", !q.due && "期限(due)"].filter(Boolean)
-    if (lack.length)
-      warnings.push({
-        path: `questions.${i}`,
-        message: `${q.id} に${lack.join("と")}がありません。決める人は依頼・材料から読み取れる人(依頼者なら「依頼者」、依頼に名前のある読み手、仕様の作者、持ち主の表の持ち主)を、期限は依頼・材料の言葉のまま書いてください(「木曜の定例」を暦日に直さない)。手掛かりがなければ「未定」と書けば足ります。人や日付を作らないでください。決める人が違う未決事項は分けます。決まりや材料から答えが出ることなら、未決事項を消して本文で済ませてください`,
-      })
-  })
   // 箱には「名前 前 → 後」と出るので、名前の中の矢印は前後の矢印と混ざり、どれが前でどれが後か読めなくなる
   spec.components.forEach(
     (c, i) =>
@@ -3743,35 +3459,6 @@ export function validate(raw: unknown): Validation {
         path: `components.${i}.metric`,
         message: `${c.id} の量の前後(${c.metric.before} → ${c.metric.after})の単位が違います。単位を読み飛ばして比べるので、良くなったか悪くなったかを取り違えます。同じ単位で書いてください`,
       }),
-  )
-  // 項目に書いていない名前の数は表に出ない(書き間違いで黙って消えないように知らせる)
-  spec.questions.forEach((q, i) =>
-    q.options.forEach((o, j) =>
-      Object.keys(o.values ?? {}).forEach(
-        (k) =>
-          !q.metrics.some((m) => m.name === k) &&
-          warnings.push({
-            path: `questions.${i}.options.${j}.values`,
-            message: `${q.id} の案${j + 1}の "${k}" は metrics にありません。metrics に { "name": "${k}" } を書くと、案を比べる表に出ます`,
-          }),
-      ),
-    ),
-  )
-  // どの案にも値のない項目は、表に列として出ない(「—」だけの列は比べる材料にならない)。値のある項目が1つもなければ、表ではなく案の一覧で出る
-  spec.questions.forEach(
-    (q, i) =>
-      q.options.length &&
-      q.metrics.forEach(
-        (m, k) =>
-          !q.options.some((o) => o.values?.[m.name] !== undefined) &&
-          warnings.push({
-            path: `questions.${i}.metrics.${k}`,
-            message: `${q.id} の項目 "${m.name}" は、どの案にも値(values)がないので表に出ません。案の values に { "${m.name}": 数 } を書いてください`,
-          }),
-      ),
-  )
-  spec.questions.forEach((q, i) =>
-    need(!q.recommend || q.recommend <= q.options.length, `questions.${i}.recommend`, `推す案の番号 ${q.recommend} に当たる案がありません(options は ${q.options.length} 個)`),
   )
 
   // 項目は1行に1つ。配列は type で示し、中身は fields に入れ子で書く(ビューアが木で描く)
@@ -3881,7 +3568,7 @@ export function validate(raw: unknown): Validation {
     if (x.change !== "removed") warnings.push({ path: `${x.path}.replacedBy`, message: `${x.id} は削除(removed)ではないのに replacedBy があります` })
   }
 
-  // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる(実装レビューと文書の両方)
+  // 書いた差分はそのまま HTML に入る。本物の .env の差分に値が見えていたら伏せさせる
   for (const { code: k, path: p } of specCodes(spec, blocks)) {
     const lines = k.diff?.split("\n") ?? []
     // 文書の差分は「文書 N 行目」を場所にする(データの項目ではないので .diff などを付けない)
@@ -3913,48 +3600,6 @@ export function validate(raw: unknown): Validation {
         })
     }
   }
-  if (spec.review) {
-    const seenTargets = new Map<string, number>()
-    spec.review.items.forEach((r, i) => {
-      // 照合は要素ごと(要素の印やカードに出す)なので、列ではなくそのテーブルに付ける
-      need(
-        all.has(r.target),
-        `review.items.${i}.target`,
-        columns.has(r.target)
-          ? `"${r.target}" は列です。照合はテーブル "${r.target.slice(0, r.target.lastIndexOf("."))}" に付け、列のことは note に書いてください`
-          : `参照 "${r.target}" がありません。target には照合する要素の ID を書いてください。${candidates(all, r.target)}`,
-      )
-      const prev = seenTargets.get(r.target)
-      if (prev !== undefined)
-        errors.push({
-          path: `review.items.${i}.target`,
-          message: `"${r.target}" の照合が review.items.${prev} と重なっています。1つの要素の照合は1つの行にまとめてください(note と code を足す)`,
-        })
-      else seenTargets.set(r.target, i)
-      if (r.status !== "ok" && !r.note) warnings.push({ path: `review.items.${i}.note`, message: `${r.target} の note に、何が違うか・何が残っているかを書いてください` })
-      // 削除するコンポーネントの「未実装」は、まだ消していないのか作っていないのかが重なって読めない。構成図にもこの印は出さない
-      if (r.status === "missing" && spec.components.find((c) => c.id === r.target)?.change === "removed")
-        warnings.push({
-          path: `review.items.${i}.status`,
-          message: `${r.target} は削除するコンポーネントなので、未実装(missing)では意味が重なります。まだ消していないなら diff にし、note に残っているものを書いてください`,
-        })
-    })
-    const focusAt = new Map<string, string>()
-    spec.review.focus.forEach((f, i) => {
-      const prev = focusAt.get(f.id) ?? seen.get(f.id)
-      if (prev)
-        errors.push({
-          path: `review.focus.${i}.id`,
-          message: `ID "${f.id}" が ${prev} と レビューの注目点(review.focus.${i}.id)で重なっています。どちらかを別の名前にしてください`,
-        })
-      if (!focusAt.has(f.id)) focusAt.set(f.id, `レビューの注目点(review.focus.${i}.id)`)
-      f.targets.forEach((t, j) => target(t, `review.focus.${i}.targets.${j}`))
-      if (!f.code.length) warnings.push({ path: `review.focus.${i}.code`, message: `${f.id} に見るべきコード(code)がありません` })
-    })
-    if (spec.review.focus.length > MAX_FOCUS)
-      warnings.push({ path: "review.focus", message: `レビューの注目点が ${spec.review.focus.length} 件あります。人が判断すべき所だけ、${MAX_FOCUS} 件までに絞ってください` })
-  }
-
   // 図(view): 添付先が実在する図か、中身(ID の並びかスナップショットのどちらか)の参照が引けるか、どこかで使われているか
   {
     const views = new Map(spec.views.map((v) => [v.id, v]))
@@ -4048,8 +3693,7 @@ export function validate(raw: unknown): Validation {
   // 文書: 埋め込んだ ID が引けるか、地の文が1ページで読み切れる長さか、データに書いたことが文書に出てくるか。
   // データは文書の部品の材料なので網羅は求めない。代わりに、書いたのに文書で見せていないもの(とくに設計と違う実装)を注意する
   if (!spec.doc?.trim()) warnings.push({ path: "doc", message: "文書がありません。人に見せたいことを、同じ名前の .md に書いてください" })
-  else {
-    const focusIds = new Set(spec.review?.focus.map((f) => f.id))
+  if (spec.doc?.trim() || pages.length > 1) {
     const columnIds = new Set(spec.data.tables.flatMap((t) => t.columns.map((c) => `${t.name}.${c.name}`)))
     // 前後の比較の左右に置いたブロックの番号。左右の幅は半分なので、幅の要る部品は外に出させる
     const inCompare = new Set(allBlocks(blocks).flatMap((b) => (b.type === "compare" ? allBlocks(b.parts.flat()) : [])))
@@ -4059,7 +3703,7 @@ export function validate(raw: unknown): Validation {
         b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "select" && b.closedBy ? allBlocks(b.items.flatMap((x) => x.parts)) : [],
       ),
     )
-    // 見本・スライド・比較一覧の項目の中に置いたブロック。前提は本文の直下に置き、項目の入れ子を防ぐ
+    // 見本・スライドの項目の中に置いたブロック。前提は本文の直下に置き、項目の入れ子を防ぐ
     const inSelect = new Set(allBlocks(blocks).flatMap((x) => (x.type === "select" ? allBlocks(x.items.flatMap((y) => y.parts)) : [])))
     // 画像の、ファイルを読まずにわかる誤り(ファイルがない・大きすぎるなどは、読み込む CLI が確かめる)
     for (const x of docImages(blocks)) {
@@ -4088,7 +3732,7 @@ export function validate(raw: unknown): Validation {
       if (b.unclosed && !clashed.has(b))
         need(false, at, "この行で開いた囲みに、閉じの行がありません。開きと同じ数以上の ` だけの行(```)で閉じてください(中に囲みを置いたなら、外側の ` を中より多くします)")
       if (b.type === "arch" && !b.inline) need(spec.components.length > 0, at, "構成図に表示する components を指定してください")
-      if (b.type === "list" && b.what !== "review") need(LIST_KINDS[b.what].ids(spec).length > 0, at, `${LIST_KINDS[b.what].label}の一覧に表示する項目がありません`)
+      if (b.type === "list") need(LIST_KINDS[b.what].ids(spec).length > 0, at, `${LIST_KINDS[b.what].label}の一覧に表示する項目がありません`)
       if (b.type === "code" && liveFence(b.lang)) need(!!b.text.trim(), at, "埋め込みに表示するコードを書いてください")
       if (b.type === "md")
         b.text.split("\n").forEach((line, i) => {
@@ -4106,7 +3750,6 @@ export function validate(raw: unknown): Validation {
           b.type === "arch" ||
           b.type === "er" ||
           b.type === "list" ||
-          b.type === "assumptions" ||
           b.type === "diff" ||
           b.type === "compare" ||
           b.type === "select" ||
@@ -4134,9 +3777,9 @@ export function validate(raw: unknown): Validation {
           continue
         }
         need(
-          all.has(c.id) || focusIds.has(c.id) || columnIds.has(c.id),
+          all.has(c.id) || columnIds.has(c.id),
           `文書 ${c.line} 行目`,
-          `[[${c.id}]] の参照先がありません。コンポーネント・テーブル・判断などの ID か、「テーブル名.列名」を書いてください。${candidates([...all, ...focusIds], c.id)}`,
+          `[[${c.id}]] の参照先がありません。コンポーネント・テーブルなどの ID か、「テーブル名.列名」を書いてください。${candidates([...all], c.id)}`,
         )
       }
       // ブロック図はなくした。箱と線の概念図を別に持つと、コンポーネントのつながりが構成図と二重になる
@@ -4158,16 +3801,17 @@ export function validate(raw: unknown): Validation {
         }
         // 小文字の語だけなら、種類の名前のつもりのことが多い。書ける種類を添える。
         // 種類の名前を ID と並べたとき(`devview E-1 tables`)は、種類の名前は1つだけで書くものなので、別の囲みに分けるよう案内する
-        const kinds = ["components", "tables", "assumptions", ...Object.keys(LIST_KINDS)]
+        const kinds = ["components", "tables", ...Object.keys(LIST_KINDS)]
         b.ids.forEach((id) =>
           need(
-            all.has(id) || focusIds.has(id),
+            all.has(id),
             at,
-            kinds.includes(id)
-              ? `\`${id}\` は種類の名前なので、ID と並べて書けません。別の \`\`\`devview ${id}\`\`\` に分けてください`
-              : /^[a-z]+$/.test(id)
-                ? `参照 "${id}" がありません(種類の名前として書けるのは ${kinds.join(" / ")})`
-                : `参照 "${id}" がありません。${candidates([...all, ...focusIds], id)}`,
+            removedPart(id) ??
+              (kinds.includes(id)
+                ? `\`${id}\` は種類の名前なので、ID と並べて書けません。別の \`\`\`devview ${id}\`\`\` に分けてください`
+                : /^[a-z]+$/.test(id)
+                  ? `参照 "${id}" がありません(種類の名前として書けるのは ${kinds.join(" / ")})`
+                  : `参照 "${id}" がありません。${candidates([...all], id)}`),
           ),
         )
       }
@@ -4221,7 +3865,6 @@ export function validate(raw: unknown): Validation {
             if (c.change === "modified" && !c.before && !c.renamedFrom)
               warnings.push({ path: at, message: `${t.name}.${c.name} は変更(modified)ですが、変更前の値(before)がありません。何が変わったかを強調できません` })
       }
-      if (b.type === "assumptions" && !spec.assumptions.length) warnings.push({ path: at, message: "```devview assumptions を置きましたが、データに前提(assumptions)がありません" })
       if (b.type === "diff") need(!!b.code.diff?.trim(), at, `${b.code.path} の差分が空です`)
       if (b.type === "states") {
         need(b.edges.length > 0, at, "```states の中に「状態 -> 状態: きっかけ」の行を書いてください")
@@ -4373,24 +4016,12 @@ export function validate(raw: unknown): Validation {
             message: `トレースの区間 "${x.child.name}"(${spanRange(x.child)})が、親の "${x.parent.name}"(${spanRange(x.parent)})の範囲を超えています。始まり・長さか、字下げ(親子)を見直してください`,
           })
       }
-      if (inSelect.has(b) && b.type === "select")
-        need(false, at, (b.presentation ?? "select") + " はほかの項目の中に置けません。deck・directory・select は入れ子にせず分けてください")
-      if (inSelect.has(b) && b.type === "assumptions")
-        warnings.push({
-          path: at,
-          message: "前提は常に読めるように、項目の外に置いてください",
-        })
+      if (inSelect.has(b) && b.type === "select") need(false, at, (b.presentation ?? "select") + " はほかの項目の中に置けません。deck・select は入れ子にせず分けてください")
       if (b.type === "select") {
         const kind = b.presentation ?? "select"
         if (b.closedBy)
           need(false, at, `${kind} の中の ${b.closedBy} の閉じで外側も閉じています。外側は \`\`\`\`${kind} のように内側より多いバッククォートで開き、同じ数で閉じてください`)
         else {
-          if (b.columns)
-            need(
-              !!b.title && b.columns.length > 0 && new Set(b.columns).size === b.columns.length && b.columns.every(Boolean),
-              at,
-              "directory の題に続けて | で区切り、重複しない列名を指定してください",
-            )
           need(!b.lead.trim(), at, kind + " の中身は「--- 項目の名前」の行から始めてください(最初の区切りより前の中身は、どの項目にも入りません)")
           need(b.items.length >= 2, at, kind + " には「--- 項目の名前」の行で項目を2つ以上書いてください")
           const names = new Set<string>()
@@ -4398,14 +4029,8 @@ export function validate(raw: unknown): Validation {
             need(!!x.name.trim(), `文書 ${x.line} 行目`, `${kind} の項目に名前を書いてください`)
             need(!names.has(x.name), `文書 ${x.line} 行目`, `項目の名前「${x.name}」が同じ ${kind} の中で重なっています。項目ごとに違う名前にしてください`)
             names.add(x.name)
-            if (b.columns)
-              need(
-                !!x.name && x.values?.length === b.columns.length && x.values.every(Boolean),
-                `文書 ${x.line} 行目`,
-                "directory の項目名と各列の値を | で区切り、列数を合わせてください",
-              )
             if (x.split !== undefined) need(x.split > 0 && x.split < x.parts.length, `文書 ${x.line} 行目`, "スライドの --- の左右に内容を置いてください")
-            need(x.parts.length > 0 || !!b.columns || !!x.contents, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
+            need(x.parts.length > 0 || !!x.contents, `文書 ${x.line} 行目`, `項目「${x.name}」に中身がありません。見せる部品か文を書いてください`)
           }
         }
       }
@@ -4508,23 +4133,15 @@ export function validate(raw: unknown): Validation {
     for (const d of statDuplicates(spec, blocks).filter((x) => !inRepeated(Number(/^文書 (\d+) 行目$/.exec(x.at)?.[1] ?? -1))))
       warnings.push({
         path: `文書 ${d.line} 行目`,
-        message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表・影響・未決事項に出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)`,
+        message: `指標のカードの「${d.value}」が、${d.at}にも出ています。1つの数は1か所に置き、表や本文に出る数はカードで数え直さないでください(グラフ・トレースとは重なってよい)`,
       })
-    for (const d of proseRepeats(spec, blocks).filter((x) => !inRepeated(x.line)))
+    for (const d of proseRepeats(blocks).filter((x) => !inRepeated(x.line)))
       warnings.push({
         path: `文書 ${d.line} 行目`,
         message: `地の文の「${d.values.join("」「")}」が、${d.at}にも出ています。部品の数は地の文で読み上げず、何を見るかだけを書いてください(結論で要るなら [[ID]] で部品を指す)`,
       })
-    // 前提は1か所にまとめて出す。2つ目からは同じ前提が重ねて出るだけなので、ビューアは最初の所にだけ出す
-    blocks
-      .filter((b) => b.type === "assumptions")
-      .slice(1)
-      .forEach((b) => warnings.push({ path: `文書 ${b.line} 行目`, message: "```devview assumptions が2つ以上あります。前提は最初の所にだけ出るので、1つにしてください" }))
-    // 文の中のリンク [文](#行き先) は、要素の ID か文書の見出し(ビューアが足す「決めてほしいこと」「前提」も含む)へ移る。
     // 見出しの id と照らし方はビューアと同じ(docHeadings・matchHeading)。どちらでもなければ押しても動かない
-    // 見出しはページごと(ほかのページの見出しへは、そのページへのリンクの # で移る)。前提の節を終わりに足すのは最初のページだけ
-    const elsewhere = byPage.slice(1).some((bl) => bl.some((b) => b.type === "assumptions"))
-    const headsOf = byPage.map((bl, k) => docHeadings(spec, bl, [...all, ...focusIds], k === 0 && !elsewhere))
+    const headsOf = byPage.map((bl) => docHeadings(bl, all))
     const places = pagePlacements(spec)
     const pageIds = pages.map((p) => p.id)
     const known = pageIds.slice(1).map((p) => pageFile(spec.feature.id, p))
@@ -4548,7 +4165,7 @@ export function validate(raw: unknown): Validation {
           } catch {
             /* 手で書いた不正なエンコードはそのまま照らす */
           }
-          if (!all.has(t) && !focusIds.has(t) && !matchHeading(headsOf[k], t))
+          if (!all.has(t) && !matchHeading(headsOf[k], t))
             warnings.push({
               path: at,
               message: `リンクの行き先 "#${t}" が、要素の ID にも見出しにもありません(見出しへは、見出しの id(例: 手順-a)か、見出しの文字を空白・記号なしで書きます)`,
@@ -4610,22 +4227,10 @@ export function validate(raw: unknown): Validation {
     // コンポーネント・ゾーンは構成図や手順図の材料なので、文書に名指しで出てこなくてよい。
     // ただしチップで名指ししたのにどの図にも描かれていなければ、ほかの要素と同じく知らせる(名前だけで、どこにあるか見せられない)
     const drawn = drawnComponents(spec, blocks, placed)
-    // 結果の一覧は照合の行に名前と結果を出すだけで、API の項目やテーブルの列は出ない。評価で、データに書いた API・テーブルを一覧の行だけで済ませ、
-    // 実装レビューの型が求める変更前後のカードが落ちた(どちらも「文書に出てきた」と数えて知らせなかった)
-    const carded = docMentions(spec, blocks, false, false)
     // 種類の名前を1つだけ書いた囲みは一覧(や全体の図)として読むので、同じ名前の要素があっても、その要素の部品にはならない。
     // その要素がほかの所で出ていれば、書き手は一覧のつもりなので知らせない
     for (const b of allBlocks(blocks)) {
-      const word =
-        b.type === "list"
-          ? b.what
-          : b.type === "arch" && !b.inline && !b.ids.length
-            ? "components"
-            : b.type === "er" && !b.ids.length
-              ? "tables"
-              : b.type === "assumptions"
-                ? "assumptions"
-                : ""
+      const word = b.type === "list" ? b.what : b.type === "arch" && !b.inline && !b.ids.length ? "components" : b.type === "er" && !b.ids.length ? "tables" : ""
       if (word && all.has(word) && !placed.has(word) && !drawn.has(word))
         warnings.push({
           path: `文書 ${b.line} 行目`,
@@ -4646,28 +4251,6 @@ export function validate(raw: unknown): Validation {
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })
       else if (!placed.has(x.id))
         warnings.push({ path: x.path, message: `${x.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${x.id} で置いてください` })
-      // 消した API・テーブルは、一覧の行で消えたことが分かれば足りる
-      else if ((x.kind === "endpoint" || x.kind === "table" || x.kind === "bucket") && x.change !== "removed" && !carded.has(x.id))
-        warnings.push({
-          path: x.path,
-          message: `${x.id} は実装レビューの結果の一覧に行が出るだけで、${x.kind === "endpoint" ? "API の項目" : "列"}が文書にありません。変わった所が見えるよう、注目点の近くに \`\`\`devview ${x.id} で置いてください`,
-        })
-    }
-    spec.review?.focus.forEach((f, i) => {
-      if (!shown.has(f.id)) warnings.push({ path: `review.focus.${i}`, message: `${f.id} は文書に出てきません` })
-      else if (!placed.has(f.id))
-        warnings.push({
-          path: `review.focus.${i}`,
-          message: `${f.id} は文の中のチップで名前が出るだけで、中身が文書にありません。読む流れの所に \`\`\`devview ${f.id} で置いてください`,
-        })
-    })
-    if (spec.review) {
-      if (!blocks.some((b) => b.type === "list" && b.what === "review"))
-        warnings.push({ path: "doc", message: "実装レビューの文書には、結果の一覧(```devview review)を入れてください" })
-      spec.review.items.forEach((r, i) => {
-        if ((r.status === "diff" || r.status === "missing") && !shown.has(r.target))
-          warnings.push({ path: `review.items.${i}`, message: `${r.target} は${r.status === "diff" ? "設計と違います" : "未実装です"}が、文書に出てきません` })
-      })
     }
   }
 
@@ -4689,7 +4272,6 @@ export function validate(raw: unknown): Validation {
 /**
  * ページの確かめ。最初のページからたどれないページ(リンクも降りる印もない)は誤り(読み手が開けない)。
  * 同じカードを2つのページに置いたら注意(同じ中身が2か所に出て、どちらが正か迷う)。子を持つ親の中身の図をどこにも置いていなければ注意(降りる印が出ない)。
- * 未決事項は最初のページに置く(冒頭だけで、決めてほしいことが分かるように)
  */
 function checkPages(spec: Spec, pages: DocPage[], places: ReturnType<typeof pagePlacements>, warnings: Issue[], errors: Issue[]) {
   const id = spec.feature.id
@@ -4724,13 +4306,4 @@ function checkPages(spec: Spec, pages: DocPage[], places: ReturnType<typeof page
         message: `${c.id} は子(parent が ${c.id} のコンポーネント)を持ちますが、中身の図(\`\`\`devview ${c.id})がどのページにもありません。全体の図の ${c.name} の箱に降りる印が出ず、子が描かれません。中身を見せるなら、置くページ(例: ${pageFile(id, c.id.replace(/[^a-z0-9-]/g, "") || "detail")})に \`\`\`devview ${c.id} を置いてください`,
       })
   })
-  if (pages.length > 1)
-    spec.questions.forEach((q, i) => {
-      const at = places.filter((x) => x.placed.has(q.id)).map((x) => x.page)
-      if (at.length && !at.includes(""))
-        warnings.push({
-          path: `questions.${i}`,
-          message: `${q.id} は ${pageFile(id, at[0])} に置かれています。未決事項は最初のページ(${pageFile(id, "")})に置いてください(冒頭だけで、決めてほしいことが分かるように)`,
-        })
-    })
 }

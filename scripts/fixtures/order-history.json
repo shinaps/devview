@@ -94,7 +94,7 @@
         "name": "order_events",
         "change": "new",
         "desc": "注文の状態の変化。1行が1回の変化。",
-        "retention": "90日([[Q-1]] で決める)",
+        "retention": "90日(注文の状態の変化を何日残すか。 で決める)",
         "accessedBy": ["api"],
         "columns": [
           { "name": "id", "type": "BIGINT", "key": "PK", "change": "new" },
@@ -115,67 +115,6 @@
         ],
         "indexes": [{ "columns": ["order_id"], "unique": true, "change": "new" }]
       }
-    ]
-  },
-  "decisions": [
-    {
-      "id": "D-1",
-      "title": "一覧は利用者ごとに created_at の降順の複合索引で引く",
-      "why": "新しい順の一覧を、並べ替えなしで返すため。",
-      "alt": "created_at だけの索引",
-      "targets": ["orders", "orders.created_at"]
-    }
-  ],
-  "questions": [
-    {
-      "id": "Q-1",
-      "owner": "CS の責任者",
-      "due": "2026-12-20",
-      "target": "order_events",
-      "text": "注文の状態の変化を何日残すか。",
-      "options": [
-        { "title": "90日", "pros": "容量が小さい", "cons": "古い問い合わせに答えられない" },
-        { "title": "400日", "pros": "1年前の問い合わせに答えられる", "cons": "容量が4倍になる" }
-      ],
-      "recommend": 1,
-      "reason": "問い合わせの99%は配送から90日以内のため。"
-    }
-  ],
-  "review": {
-    "updated": "2026-12-10",
-    "source": "PR #1843",
-    "focus": [
-      {
-        "id": "R-1",
-        "title": "索引を CONCURRENTLY で作る",
-        "aspect": "reliability",
-        "why": "ふつうの CREATE INDEX だと作成中は orders への書き込みが止まる。",
-        "targets": ["orders", "orders.user_id"],
-        "code": [
-          {
-            "path": "db/migrate/20261209_add_order_history_indexes.rb",
-            "line": 1,
-            "diff": "@@ -0,0 +1,10 @@\n+class AddOrderHistoryIndexes < ActiveRecord::Migration[7.1]\n+  disable_ddl_transaction!\n+\n+  def change\n+    add_index :orders, [:user_id, :created_at, :id],\n+              order: { created_at: :desc, id: :desc },\n+              algorithm: :concurrently\n+    remove_index :orders, :user_id, algorithm: :concurrently\n+  end\n+end"
-          }
-        ]
-      }
-    ],
-    "items": [
-      { "target": "US-1", "status": "ok", "note": "注文500件の利用者で p95 0.38秒。" },
-      {
-        "target": "E-1",
-        "status": "diff",
-        "note": "設計では page を1リリースの間は受けて警告する予定だったが、実装はすぐに無視している。",
-        "code": [
-          {
-            "path": "app/controllers/orders_controller.rb",
-            "line": 5,
-            "diff": "@@ -3,5 +3,5 @@ class OrdersController < ApplicationController\n   def index\n-    result = OrderHistoryQuery.new(current_user, page: params[:page]).call\n+    result = OrderHistoryQuery.new(current_user, cursor: params[:cursor], limit: params[:limit]).call\n     render json: result\n   end"
-          }
-        ]
-      },
-      { "target": "E-2", "status": "ok" },
-      { "target": "orders", "status": "ok" }
     ]
   }
 }

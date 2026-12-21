@@ -3,7 +3,7 @@ import { revealRef } from "./select"
 import { isOurPlace, pageUrl, placeTop, pushPlace, readerUrl, renderedRef, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
 import { docScroller } from "./utils"
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react"
 import { useDocuments } from "./useDocuments"
 import { buildModel, documentKey, documentSpec, pageModel, type Loaded, type Model } from "./model"
 import type { Spec } from "@shinaps/devview-schema"
@@ -47,32 +47,6 @@ export const goTo = (id: string) => dispatchEvent(new CustomEvent(GO_EVENT, { de
 export const DRILL_EVENT = "devview:drill"
 /** 親のコンポーネントの中身の図(```devview <親>)へ移る。同じページなら同じ場所の図へ、ほかのページならそのページへ移ってから着く */
 export const drillTo = (id: string) => dispatchEvent(new CustomEvent(DRILL_EVENT, { detail: id }))
-
-/**
- * 図のコンポーネントの影響の札(「I-1 · I-3」)を押したときの受け口。押した所の文字から、どの影響の ID かを決め、その影響のカードへ移る
- * (文の中の [[I-2]] のチップと同じ動き)。押した位置の文字が分からないときは最初の影響へ。図を動かす操作やコンポーネントの選択には渡さない
- */
-export function goImpactAt(e: MouseEvent<HTMLElement>) {
-  e.stopPropagation()
-  const el = e.currentTarget
-  const ids = (el.textContent ?? "")
-    .split("·")
-    .map((t) => t.trim())
-    .filter(Boolean)
-  if (!ids.length) return
-  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null }
-  const pos = doc.caretPositionFromPoint?.(e.clientX, e.clientY)
-  const range = pos ? undefined : document.caretRangeFromPoint?.(e.clientX, e.clientY)
-  const node = pos?.offsetNode ?? range?.startContainer
-  const offset = pos?.offset ?? range?.startOffset ?? 0
-  let pick = ids[0]
-  if (node && el.contains(node) && node.nodeType === Node.TEXT_NODE) {
-    // 札の文字の中の何文字目かから、その位置を含む ID を選ぶ
-    const before = (node.textContent ?? "").slice(0, offset)
-    pick = ids[Math.min(ids.length - 1, before.split("·").length - 1)] ?? pick
-  }
-  goTo(pick)
-}
 
 const DataCtx = createContext<DataStore | null>(null)
 /**
@@ -152,7 +126,7 @@ function UIProvider({ reader, children, restoreDocument }: { reader?: string; ch
   const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     const find = () => renderedRef(id)
-    // 行き先がスライドや比較一覧の非表示の項目にあれば、その項目に切り替えてから移る。
+    // 行き先がスライドの非表示の項目にあれば、その項目に切り替えてから移る。
     // 図(構成図など)の中の要素は配置を終えてから現れるので、現れるまで待つ(数秒で打ち切る)
     let left = find() || !revealRef(id) ? 0 : 180
     const look = () => {

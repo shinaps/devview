@@ -6,9 +6,7 @@
 
 - 本文の先頭に `# 題` があり、同名の JSON に部品だけを書く場合、CLI はファイル名を ID に使う。`feature` は別の ID や概要などを指定するときに書く。
 - 新規・変更・削除には `change` を付ける。削除も外さずに `change: "removed"` で残し、引き継ぐ要素があれば `replacedBy`、`desc` に理由を書く。
-- 希望・事実を聞く questions は `"survey":true` を付け、推奨を置かない。分岐は子の `"when":{"question":"Q-1","option":1}` で先に定義した問いと案番号（1始まり）を指定する。
-- 文章は日本語で短く。`summary` と `desc` は1文、`label` は短い動詞句。決めていないことは `questions`、決めたことと理由は本文に書く。
-- 既存の `impacts` は図との関連を保持するために使う。既存のデータ・ほかの処理・費用・利用者の体験に波及するもの。`when` と `then` は具体的に1文ずつ、`targets` にはきっかけ側と受ける側の両方。わかれば `scope`・`reversible`(`yes` / `partial` / `no`)と理由の `reversibleWhy`・`cost` も。
+- 判断の理由や影響は本文に、前提は箇条書きにし、複数の案は同じ条件で表にまとめる。
 
 ### ページの構成
 
@@ -18,21 +16,13 @@
 - `sections` は上から順に配置。`type` が `cards`・`actions`・`links` なら `links: [{ "to": "ページのキー" }]`。文書全体の `doc:weekly` と外部 HTTPS はリンクに `title` も付ける。`tabs` は1ページに1組で、各タブに `key`、`title`、`source` か `preview`（見本のキー）。`markdown` は `source` を指定。
 - 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。見本全体を `select` で囲むと各例を縦に表示する。
 
-### 実装レビューのデータ
-
-- 新規の注目点は本文の箇条書き。既存の `review.focus`(レビューの注目点)は、人が判断すべき所だけを大事な順に。観点は `aspect`。判断の要らない変更は `review.omitted` に1文でまとめる。設計の `impacts` にない影響がコードにあれば `aspect: "impact"` で出し、受け入れるかを `ask` で聞く。
-- `code` には、その判断で照らす箇所を読む順にすべて並べる(食い違うと壊れる定義や使う側も)。各箇所は `path`・`line` と、要る部分だけの `diff`。ファイルの中身は HTML に入らず、`diff` だけが書いたまま入るので、秘密の値は伏せる(本物の `.env` の差分で、秘密らしい名前(KEY・TOKEN・PASSWORD など)の値が見えていれば check がエラーにする。`xxx` か `***` に伏せる)。
-- 設計の文書がない(実装だけを見せる)ときも、照合の元は同じデータに書く。作ったものを要素(コンポーネント・API・テーブル・ストーリーなど)として `change` 付きで書き、その要素に `review.items` を付ける。元にした要件(イシューや依頼の受け入れ条件)はストーリーの `acceptance` に書き、照合の `note` にどう確かめたかを書く。設計がないことは本文の冒頭に1文で書く。
-- `review.items` は、新規・変更・削除の要素とストーリーに1件ずつ `ok` / `diff`(設計と違う)/ `missing`(未実装・削除が残っている)。`diff` と `missing` には `note` と `code`。`ok` でも、測った値など確かめた根拠があれば `note` に書く(一覧にその行が出る)。設計は書き換えず、違いを受け入れると決まってから直す。
-
 ### よくある迷い
 
 - 外部の SaaS(メール配信など)で `service` の一覧(`data-sections.md` の「値の一覧」)にないものは、コンポーネントに `kind: "external"` と、`tech` にサービスの名前を書く。
-- 要素を指す欄(`decisions`・`impacts`・`questions`・`review.focus` の対象)には、どれも要素の ID か `テーブル名.列名` を書ける。新規の列も、データに書いてあれば指せる。
 
 ### セクションの決まり
 
-- コンポーネント・ゾーンの `id`、テーブル・バケットの `name`、ストーリー・手順図・API・判断・影響・未決事項の `id` は1つの名前空間で、重ねられない(文の中の `[[orders]]` がどれか決まらないため)。コンポーネント `orders` とテーブル `orders` は並べられないので、コンポーネントを `orders-api`・`orders-db` のように役割で分ける。
+- コンポーネント・ゾーンの `id`、テーブル・バケットの `name`、ストーリー・手順図・APIの `id` は1つの名前空間で、重ねられない(文の中の `[[orders]]` がどれか決まらないため)。コンポーネント `orders` とテーブル `orders` は並べられないので、コンポーネントを `orders-api`・`orders-db` のように役割で分ける。
 - ストレージ・DB・キューなどのリソースは1つずつコンポーネントにする。
 - 自前の Kafka は `kind: "stream"`・`service: "kafka"`(マネージドなら `service` に `aws/msk`・`gcp/managed-kafka`)。IdP は `idp`、監視・ログ・ダッシュボードは `monitor`。
 - クラウドのリソースや外部のサービス・ソフトウェアには `service`(`data-sections.md` の「値の一覧」から)を書く。一覧にないサービスは `tech` に名前だけ書く。アイコンは `icon` に書かない。利用者が `devview icons` で取得してあれば、`service`(ゾーンは `service` か `provider`)から自動で出る。Azure の取得には規約への同意が要るので、エージェントは `--accept azure` を付けず、利用者に任せる。
@@ -89,8 +79,7 @@
     "requestExample": { "size": 245760 },
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],
     "response": { "status": "200", "example": { "url": "https://example.org/put/abc" }, "fields": [{ "name": "url", "type": "string", "required": true, "desc": "PUT 先。" }] },
-    "errors": [{ "status": "413", "code": "too_large", "example": { "code": "too_large" }, "desc": "10MB を超えている。" }] }],
-  "questions": [{ "id": "Q-1", "text": "どの画像形式を使いますか。", "survey": true, "owner": "利用者", "due": "未定" }]
+    "errors": [{ "status": "413", "code": "too_large", "example": { "code": "too_large" }, "desc": "10MB を超えている。" }] }]
 }
 ```
 

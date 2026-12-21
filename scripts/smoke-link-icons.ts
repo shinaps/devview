@@ -91,12 +91,12 @@ export async function linkIconUnitChecks(failures, dir) {
         method: "POST",
         component: "API",
         path: "/x",
+        summary: "[e](https://e.example/z) を読んだ",
         requestExample: sample,
         response: { status: "200", example: sample },
         errors: [{ status: "400", example: sample }],
       },
     ],
-    decisions: [{ id: "D-1", title: "決め", why: "[e](https://e.example/z) を読んだ" }],
   })
   const hosts = v.spec ? linkHosts([v.spec]) : []
   const want = ["a.example", "c.example:8443"]

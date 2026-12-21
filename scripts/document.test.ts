@@ -37,19 +37,19 @@ test("図と本文の重複や結論についての注意", () => {
   expect(failures).toEqual([])
 })
 
-test("推す案を区別でき、根拠をたどれるかを検査する", () => {
-  const check = (title: string, reason?: string) =>
-    validate({
-      feature: { id: "plan", title: "公開案" },
-      doc: "```devview Q-1\n```",
-      questions: [
-        { id: "Q-1", text: "公開範囲", owner: "運用", due: "未定", options: ["全員", title].map((title) => ({ title, pros: "速い", cons: "高い" })), recommend: 1, reason },
-      ],
-    })
-      .warnings.filter((x) => x.path.startsWith("questions."))
-      .map((x) => x.path)
-  expect(check("全員")).toEqual(["questions.0.reason", "questions.0.options.1.title"])
-  expect(check("社内", "全員への周知を優先するため")).toEqual([])
+test("廃止した設計レビューのデータと囲みは書き換えを案内する", () => {
+  const feature = { id: "x", title: "例" }
+  for (const key of ["questions", "decisions", "impacts", "review", "assumptions"]) {
+    expect(validate({ feature, [key]: key === "review" ? {} : [] }).errors.some((e) => e.path === key && e.message.includes("書いてください"))).toBe(true)
+    expect(validate({ feature, doc: "```devview " + key + "\n```" }).errors.some((e) => e.message.includes("書いてください"))).toBe(true)
+  }
+})
+
+test("先頭が題だけでも続きのページの廃止部品を拒否する", () => {
+  for (const doc of ["```directory 名前 | 地域\n```", "```devview questions\n```"]) {
+    const result = validate({ feature: { id: "x", title: "例" }, doc: "", pages: [{ id: "sub", title: "続き", doc }] })
+    expect(result.errors.some((e) => e.message.includes("書いてください"))).toBe(true)
+  }
 })
 
 test("旧記法は表示用の文書だけで直し、同名のIDやコード例には触れない", () => {
@@ -114,14 +114,14 @@ test("同名の部品 JSON を足しても本文の ID と題を引き継ぎ、�
     writeFileSync(md, "# 案内\n本文")
     const feature = load(md).spec?.feature
     expect(feature).toMatchObject({ id: "guide", title: "案内" })
-    writeFileSync(json, JSON.stringify({ assumptions: ["既存の利用者"] }))
+    writeFileSync(json, JSON.stringify({ components: [] }))
     expect(load(json).spec?.feature).toEqual(feature)
     for (const invalid of [{ unrelated: true }, { feature: null, components: [] }, { questions: "?" }]) {
       writeFileSync(json, JSON.stringify(invalid))
       expect(load(md).ok).toBe(false)
     }
     writeFileSync(md, "本文")
-    writeFileSync(json, JSON.stringify({ questions: [] }))
+    writeFileSync(json, JSON.stringify({ components: [] }))
     expect(load(md).ok).toBe(false)
   } finally {
     rmSync(dir, { recursive: true, force: true })

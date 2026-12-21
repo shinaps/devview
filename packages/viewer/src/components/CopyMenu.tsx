@@ -9,7 +9,7 @@ import { useSpecData, useUI } from "../lib/store"
 /**
  * 要素(行・カード・図の部品)とコードの場所を右クリックすると、名前や会話の書き出しをコピーできるメニューを出す。
  * 要素は data-ref で見分ける。data-ref は移るときの行き先にも使うので、同じ要素を別の所(参照のチップなど)でも出すときや
- * コードの場所には data-copy を付ける(中身は要素ID・レビューの注目点のID・コードの場所のキー)。
+ * コードの場所には data-copy を付ける(中身は要素ID・コードの場所のキー)。
  * どちらでもない所や、文字を選んでいるときは何もせず、ブラウザのメニューのままにする(選んだ文字のコピーやリンクのメニューを邪魔しない)。
  */
 export function CopyMenu({ children }: { children: ReactNode }) {
@@ -27,9 +27,9 @@ export function CopyMenu({ children }: { children: ReactNode }) {
         const key = el?.dataset.copy ?? el?.dataset.ref
         const found = key ? copyTarget(model, key) : undefined
         if (!found || getSelection()?.toString().trim()) return
-        // 移れる要素(要素ID・実装レビューの注目点)には、その要素へのリンクも添える(相手も開ける所で開いているときだけ)。コードの場所は移り先にならない
+        // 移れる要素(要素ID)には、その要素へのリンクも添える(相手も開ける所で開いているときだけ)。コードの場所は移り先にならない
         // 要素を置いたページが別なら、そのページを開く URL にする
-        const url = key && (model.refs.has(key) || model.spec.review?.focus.some((f) => f.id === key)) ? shareUrl(key, model.placements.get(key), reader) : undefined
+        const url = key && model.refs.has(key) ? shareUrl(key, model.placements.get(key), reader) : undefined
         const target = url ? { ...found, items: [...found.items, { label: "この要素へのリンクをコピー", text: url, link: true }] } : found
         e.preventDefault()
         setMenu({ target, at: { x: e.clientX, y: e.clientY } })

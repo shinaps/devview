@@ -47,9 +47,7 @@ test("公式サイトでは部品一覧から各種のデータを見られ、�
   expect(pages.filter((p) => p.gallery)).toHaveLength(1)
   expect(pages.some((p) => p.nav || p.document)).toBe(false)
   expect(JSON.stringify(pages)).not.toContain('"to":"doc:')
-  for (const kind of ["deck", "directory"]) {
-    expect(parseDoc(items.find((i) => i.key === kind)!.body)[0]).toMatchObject({ type: "select", presentation: kind })
-  }
+  expect(parseDoc(items.find((i) => i.key === "deck")!.body)[0]).toMatchObject({ type: "select", presentation: "deck" })
   const examples: Record<string, string> = { api: "api", data: "table", stories: "flow" }
   for (const kind of Object.keys(LIST_KINDS)) {
     const item = items.find((i) => i.key === (examples[kind] ?? kind))

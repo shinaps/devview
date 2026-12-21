@@ -39,7 +39,7 @@ ${prStyles}
       if (value.trim()) output.push(`<p>${escapeText(value)}</p>`)
     }
     if ((await article.locator("[data-select-count]").count()) !== (await article.locator(":scope > [data-select-count]").count()))
-      throw new Error("PR用の切り替えは本文直下の deck・directory だけに対応しています。")
+      throw new Error("PR用の切り替えは本文直下の deck だけに対応しています。")
     // タブ内の見出しは表示中の項目に依存するため、本文直下だけ目次に載せる。
     const names = await parts.evaluateAll((nodes) => nodes.map((node) => (node.matches("h2,h3,h4") ? (node.getAttribute("data-heading-text") ?? node.textContent?.trim()) : null)))
     const headings: string[] = []
@@ -55,12 +55,7 @@ ${prStyles}
           if (await part.locator("[data-select-count]").count()) throw new Error("PR用には選択肢を入れ子にしないでください。")
           const label = await part.getAttribute("data-select-item")
           output.push(`<label><input type="radio" value="${i}" name="group-${select}" ${i === 0 ? "checked" : ""}>${escapeText(label ?? String(i + 1))}</label><section>`)
-          const children =
-            kind === "directory"
-              ? part.locator(":scope > div > div > section > :not(h3)")
-              : kind === "deck"
-                ? part.locator(":scope > :last-child")
-                : part.locator(":scope > :last-child > *")
+          const children = kind === "deck" ? part.locator(":scope > :last-child") : part.locator(":scope > :last-child > *")
           if (!(await children.count())) throw new Error("項目を出力できません: " + label)
           for (const child of await children.all()) output.push(await snapshot(child))
           output.push("</section>")

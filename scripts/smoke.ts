@@ -513,26 +513,6 @@ const prepareFiles = () => [
     if (!out.includes("「# 文書の題」は出ません")) failures.push(`[check] feature.title が文書の題を置き換えるのを知らせない(${out.trim()})`)
     if (!out.includes("文書 6 行目")) failures.push(`[check] 題の行を外した文書で、check の行の番号が .md の行とずれる(${out.trim()})`)
   }),
-  // 例の文書(エージェントがまねる型)は、読み手に決めてほしいこと(ask のある注目点と未決事項)を全部「決めてほしいこと」の節に置き、
-  // 結論からは節か該当する ID を指す(期限のある未決事項が文書の終わりに埋もれたり、ask の文を結論で書き写したりしない)
-  schedule(async () => {
-    for (const name of ["cloudflare-upload", "devview", "infra-multicloud"]) {
-      const spec = JSON.parse(readFileSync(join(root, `examples/${name}.json`), "utf8"))
-      const md = readFileSync(join(root, `examples/${name}.md`), "utf8")
-      const asks = [...(spec.review?.focus ?? []).filter((f) => f.ask), ...(spec.questions ?? [])]
-      if (!asks.length) continue
-      const section = (head) => md.split(/^## /m).find((x) => x.startsWith(`${head}\n`)) ?? ""
-      const embedded = new Set([...section("決めてほしいこと").matchAll(/```devview ([^\n]+)/g)].flatMap((m) => m[1].trim().split(/\s+/)))
-      const pointed = new Set([...section("結論").matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]))
-      const conclusion = section("結論")
-      for (const x of asks) {
-        if (!embedded.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)が「決めてほしいこと」の節にない`)
-        if (!conclusion.includes("](#決めてほしいこと)") && !pointed.has(x.id)) failures.push(`[examples] ${name} の ${x.id}(決めてほしいこと)を結論から指していない`)
-        const said = (x.ask ?? x.text).replace(/[。?？]$/, "")
-        if (conclusion.includes(said.slice(0, 12))) failures.push(`[examples] ${name} の結論が ${x.id} の決めてほしいことを書き写している`)
-      }
-    }
-  }),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
   catalogHtml(),
   schedule(async () => {
@@ -560,7 +540,7 @@ const prepareFiles = () => [
     for (const [f, t] of Object.entries(files)) writeFileSync(join(repo, f), t)
     symlinkSync(".env", join(repo, "config.txt"))
     const spec = JSON.parse(readFileSync(join(root, "examples/cloudflare-upload.json"), "utf8"))
-    spec.review.items[0].code = [...Object.keys(files), "config.txt"].map((path) => ({ path, diff: "@@ -1 +1 @@\n+TOKEN=xxx\n" }))
+    writeFileSync(join(repo, "spec.md"), [...Object.keys(files), "config.txt"].map((path) => "```diff " + path + "\n@@ -1 +1 @@\n+TOKEN=xxx\n```").join("\n\n"))
     writeFileSync(join(repo, "spec.json"), JSON.stringify(spec))
     const out = join(dir, "envcase.html")
     await cli("publish", join(repo, "spec.json"), "-o", out)
@@ -1076,41 +1056,6 @@ if (!filter) prep().catch(() => {})
 // 案を比べる数(metrics・values)と部品の量(metric)。項目にない名前の数は check が知らせ、量の文字は単位や桁の記号を読んで比べる
 {
   const fail = (m) => failures.push(`[metric-schema] ${m}`)
-  const q = {
-    id: "Q-1",
-    text: "x",
-    metrics: [{ name: "月額", better: "lower" }],
-    options: [
-      { title: "a", values: { 月額: 1, 工数: 2 } },
-      { title: "b", values: { 月額: 2 } },
-    ],
-  }
-  const r = validate({
-    feature: { id: "x", title: "x" },
-    questions: [q],
-    components: [{ id: "a", name: "a", kind: "worker", metric: { label: "月額", before: "¥320k", after: 120000 } }],
-  })
-  if (!r.ok) fail(`metrics・values・metric の書き方が check を通らない(${r.errors.map((e) => e.path).join(", ")})`)
-  if (!r.warnings.some((w) => w.path === "questions.0.options.0.values" && w.message.includes("工数"))) fail("metrics にない名前の数(工数)を check が知らせない")
-  if (r.warnings.some((w) => w.path === "questions.0.options.1.values")) fail("metrics にある名前だけの数を check が知らせる")
-  // 未決事項の決める人・期限: 片方でも欠ければ知らせ(人・日付を作らず「未定」で足りることも示す)、両方あれば知らせない
-  const who = (extra) =>
-    validate({ feature: { id: "x", title: "x" }, questions: [{ id: "Q-1", text: "x", ...extra }] })
-      .warnings.filter((w) => w.path === "questions.0")
-      .map((w) => w.message)
-      .join(" / ")
-  if (!who({ owner: "PM" }).includes("期限(due)") || who({ owner: "PM" }).includes("決める人(owner)") || !who({}).includes("未決事項を消して") || !who({}).includes("作らない"))
-    fail(`決める人・期限のない未決事項を check が知らせない(${who({ owner: "PM" })})`)
-  if (who({ owner: "PM", due: "2026-12-20" })) fail(`決める人と期限のある未決事項を check が知らせる(${who({ owner: "PM", due: "2026-12-20" })})`)
-  if (who({ owner: "未定", due: "未定" })) fail(`決める人・期限を「未定」と書いた未決事項を check が知らせる`)
-  // 推す案: 案が2つ以上あって推す案がなければ知らせ、推す案があるか案が1つ以下なら知らせない
-  const rec = (extra) =>
-    validate({
-      feature: { id: "x", title: "x" },
-      questions: [{ id: "Q-1", text: "x", owner: "PM", due: "未定", options: [{ title: "a" }, { title: "b" }], ...extra }],
-    }).warnings.some((w) => w.path === "questions.0.recommend")
-  if (!rec({})) fail("案が2つあって推す案(recommend)のない未決事項を check が知らせない")
-  if (rec({ recommend: 1 }) || rec({ options: [{ title: "a" }] })) fail("推す案のある未決事項・案が1つの未決事項を、推す案がないと check が知らせる")
   for (const [t, v] of [
     ["¥320k", 320000],
     ["1,200万円", 12000000],
@@ -1142,8 +1087,6 @@ if (!filter) prep().catch(() => {})
 {
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/procedure.json"), "utf8"))
   const md = readFileSync(join(root, "scripts/fixtures/procedure.md"), "utf8")
-  const twice = validate({ ...spec, doc: `${md}\n\`\`\`devview assumptions\n\`\`\`\n` })
-  if (!twice.warnings.some((w) => w.message.includes("devview assumptions が2つ以上"))) failures.push("[procedure] ```devview assumptions を2つ置いても check が注意しない")
   if (!validate({ ...spec, doc: md }).ok) failures.push("[procedure] 手続き型の API と code だけのエラーが check を通らない")
   const bare = structuredClone(spec)
   bare.endpoints[0].errors.push({ desc: "名前も数字もない" })
@@ -1173,17 +1116,6 @@ if (!filter) prep().catch(() => {})
   if (validate({ ...split, doc }).warnings.some((w) => w.message.includes("名前の変更に見えます"))) fail("改名の言葉のない削除と新規の項目の対まで、check が改名として知らせる")
 }
 
-// check: どの案にも値(values)のない案の比較の項目(metrics)は、表に列として出ないので知らせる。値のある項目は知らせない
-{
-  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/judge.json"), "utf8"))
-  const doc = readFileSync(join(root, "scripts/fixtures/judge.md"), "utf8")
-  const got = validate({ ...spec, doc })
-    .warnings.filter((w) => /^questions\.\d+\.metrics\.\d+$/.test(w.path))
-    .map((w) => w.path)
-    .join()
-  if (got !== "questions.0.metrics.2,questions.0.metrics.4,questions.1.metrics.0") failures.push(`[judge] どの案にも値のない項目だけを check が知らせない(${got})`)
-}
-
 // check: イベント(method: event)は受ける部品を書き、ペイロードは fields に。発行を subscription で書いたら event に促す。
 // event 以外は response を書く。review の code の line は差分の見出しの範囲の中。地の文に [[ ]] なしで書いた ID も文書に出てきたものとして数える
 {
@@ -1191,13 +1123,9 @@ if (!filter) prep().catch(() => {})
   const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/saga.json"), "utf8"))
   const doc = readFileSync(join(root, "scripts/fixtures/saga.md"), "utf8")
   const run = (s, d = doc) => validate({ ...s, doc: d })
-  const warnAt = (r, path) => r.warnings.some((w) => w.path === path)
   const base = run(spec)
   if (!base.ok) fail(`見本が check を通らない(${base.errors.map((e) => e.message).join(" / ")})`)
   const ev = spec.endpoints.findIndex((e) => e.method === "event")
-  // 差分の外の行番号は、見出しの範囲(変更後か変更前)に入らないものだけを知らせる
-  const lines = spec.review.focus[0].code.map((c, j) => warnAt(base, `review.focus.0.code.${j}.line`))
-  if (lines.join() !== "false,true") fail(`差分の範囲の外の行番号だけを check が知らせない(${lines.join()})`)
   const missingPayload = structuredClone(spec)
   delete missingPayload.endpoints[ev].payloadExample
   if (!run(missingPayload).errors.some((x) => x.path === `endpoints.${ev}.payloadExample`)) fail("イベントのペイロード例がなくても生成できる")
@@ -1210,21 +1138,10 @@ if (!filter) prep().catch(() => {})
   delete e.consumers
   delete e.fields
   delete e.key
-  if (!warnAt(run(asSub), `endpoints.${ev}.method`)) fail("イベントの発行を subscription で書いても、check が event に促さない")
+  if (!run(asSub).warnings.some((w) => w.path === `endpoints.${ev}.method`)) fail("イベントの発行を subscription で書いても、check が event に促さない")
   const noResponse = structuredClone(spec)
   delete noResponse.endpoints[0].response
   if (!run(noResponse).errors.some((x) => x.path === "endpoints.0.response")) fail("返すもの(response)のない API を check が通す")
-  // 結果の一覧に行が出るだけの API・テーブルは、項目・列が文書にないので知らせる。カードで置けば知らせない
-  const listOnly = (r, id) => r.warnings.some((w) => w.message.startsWith(`${id} は実装レビューの結果の一覧に行が出るだけ`))
-  const noCard = structuredClone(spec)
-  noCard.review.items.push({ target: "processed_events", status: "ok" })
-  if (listOnly(run(noCard), "E-1") || listOnly(run(noCard), "processed_events")) fail("カードで置いた API・テーブルまで、結果の一覧に行が出るだけと check が知らせる")
-  const onlyList = run(noCard, doc.replace("```devview E-1 E-9\n```", "```devview E-9\n```").replace("```devview processed_events\n```", ""))
-  if (!listOnly(onlyList, "E-1") || !listOnly(onlyList, "processed_events"))
-    fail(`結果の一覧に行が出るだけの API・テーブルを check が知らせない(${onlyList.warnings.map((w) => w.message).join(" / ")})`)
-  const quiet = run(spec, doc.replace("```devview Q-1 Q-2 Q-3\n```", "Q-1 と Q-2 と Q-3 を決めてください。"))
-  if (quiet.warnings.some((w) => /Q-2|Q-3/.test(w.message) && w.message.includes("文書に出てきません")))
-    fail(`地の文に書いた Q-2 を、文書に出てこないと check が知らせる(${quiet.warnings.map((w) => w.message).join(" / ")})`)
 }
 
 // 線のたどりやすさ: 交わりは縦と横の区間が両方の内側で交わる所だけを数え(同じ所から出て重なる線・端で触れるだけの線は数えない)、
@@ -1451,11 +1368,9 @@ if (!filter) prep().catch(() => {})
   const stats = "```stats\n約2,100万円 | 月額 | 試算\n約30分 → 12分 | 復旧 | 速くなる\n3 | 案 | 数\n```\n"
   const dupTable = statWarn(stats + "| 費目 | 月額 |\n|---|---|\n| 計 | 2100万円 |\n")
   if (!dupTable.includes("「約2,100万円」が、文書 8 行目")) fail(`指標のカードと同じ値の表のセルを check が知らせない(${dupTable})`)
-  const dupData = statWarn(stats, { impacts: [{ id: "I-1", when: "a", then: "12分で戻る" }] })
-  if (!dupData.includes("「約30分 → 12分」が、データ(I-1)")) fail(`指標のカードの → の後ろの値がデータに出るのを check が知らせない(${dupData})`)
   const apart = statWarn(stats + "月額は 12,100万円、復旧は 112分、案は 3 つ。\n")
   // 吹き出しにしか出ない部品の desc と、試算の元を書く前提は照らさない(手引きが、そこにも書くよう促す所)
-  if (statWarn(stats, { components: [{ id: "a", name: "A", kind: "worker", desc: "月額 約2,100万円" }], assumptions: ["12分は 3 回の平均"] }))
+  if (statWarn(stats, { components: [{ id: "a", name: "A", kind: "worker", desc: "月額 約2,100万円" }] }))
     fail("部品の desc や前提にある値まで、指標のカードの重なりとして知らせる")
   if (apart) fail(`前後の数字に続く所や2桁までの素の数まで、指標のカードの重なりとして知らせる(${apart})`)
   // グラフ・トレースは形を見せる部品なので、決め手の数をカードにも置いてよい(性能・障害の型のカードを落とさせない)
@@ -1471,22 +1386,6 @@ if (!filter) prep().catch(() => {})
   const read = proseWarn(chart + "\n月額は 404 万円から 449 万円に増え、遅れは 6.9 秒まで伸びた。\n")
   if (!read.includes("文書 8 行目") || !read.includes("「404 万円」「449 万円」「6.9 秒」") || !read.includes("折れ線グラフ(1 行目)"))
     fail(`地の文がグラフの値を読み上げるのを check が知らせない(${read})`)
-  const near = proseWarn("案 B は約 357 万円。\n", {
-    questions: [
-      {
-        id: "Q-1",
-        text: "x",
-        owner: "a",
-        due: "b",
-        metrics: [{ name: "月額", unit: "万円/月" }],
-        options: [
-          { title: "A", values: { 月額: 385.3 } },
-          { title: "B", values: { 月額: 357.3 } },
-        ],
-      },
-    ],
-  })
-  if (!near.includes("Q-1 の案の数")) fail(`地の文が「約」で丸めて案の数を読み上げるのを check が知らせない(${near})`)
   const calm = proseWarn(chart + "\n目標は 300 万円。200ms の休みで 6 秒。`404 万円` は例。\n| 月 | 月額 |\n|---|---|\n| 11 月 | 404 万円 |\n")
   if (calm) fail(`しきい値・単位の違う数・1桁の整数・コード・表の数まで、地の文の読み上げとして知らせる(${calm})`)
   // 地の文の段落・箇条書きが、隣の部品(表・指標のカード・手順図)の中身を並べ直したら知らせる。結論の段落が部品の数を1つ引くのは知らせない
@@ -1565,9 +1464,6 @@ if (!filter) prep().catch(() => {})
     }
   }
   const links = run("## 戻し方 の手順\n\n[戻す](#戻し方の手順) と [ない所](#ない)").warnings.filter((w) => w.message.includes("リンクの行き先"))
-  // ビューアが自動で足す「前提」の見出しへのリンクも、ビューアと同じく行き先として認める
-  if (run("[前提を見る](#前提)", { assumptions: ["a"] }).warnings.some((w) => w.message.includes("リンクの行き先")))
-    fail("ビューアが足す「前提」の見出しへのリンクを check が行き先なしとする")
   if (links.length !== 1 || !links[0].message.includes("#ない")) fail(`見出しへのリンクと行き先のないリンクの見分けが違う(${links.map((w) => w.message).join(" / ")})`)
   const many = run("```devview components\n```", { components: [{ id: "jobs", name: "業務システム", kind: "external", count: 5 }] })
   if (!many.ok || Spec.safeParse({ feature: { id: "x", title: "x" }, components: [{ id: "a", name: "a", kind: "worker", count: 1 }] }).success)
@@ -1814,16 +1710,15 @@ if (!filter) prep().catch(() => {})
       { id: "logs", name: "ログ", kind: "monitor" },
     ],
     connections: [{ from: "web", to: "logs" }],
-    impacts: [{ id: "I-1", when: "a", then: "b" }],
   }
   const chipOnly = (d, extra = {}) =>
     validate({ ...base, ...comps, ...extra, doc: d })
       .warnings.filter((w) => w.message.includes("名前が出るだけ"))
       .map((w) => w.path)
-  if (chipOnly("[[logs]] と [[I-1]]").join() !== "components.1,impacts.0") fail(`チップだけの部品と影響を、そろって知らせない(${chipOnly("[[logs]] と [[I-1]]").join() || "なし"})`)
-  if (chipOnly("[[logs]]\n\n```devview web\n```\n\n```devview I-1\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
+  if (chipOnly("[[logs]]").join() !== "components.1") fail(`チップだけの部品と影響を、そろって知らせない(${chipOnly("[[logs]]").join() || "なし"})`)
+  if (chipOnly("[[logs]]\n\n```devview web\n```").length) fail("構成図(強調付き)に描かれた部品を、チップだけと知らせる")
   const flow = { flows: [{ id: "F-1", title: "f", participants: ["web", "logs"], steps: [{ from: "web", to: "logs", label: "書く", say: "内容を永続化します。" }] }] }
-  if (chipOnly("[[logs]]\n\n```devview F-1 I-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
+  if (chipOnly("[[logs]]\n\n```devview F-1\n```", flow).length) fail("置いたフローの手順図に描かれた部品を、チップだけと知らせる")
   // 種類の名前を1つだけ書いた囲みは一覧になるので、同じ id の要素があれば、その要素は出ないと知らせる(id を並べた囲みは構成図なので知らせない)
   const kindIds = (d) =>
     validate({ ...base, doc: d, components: [{ id: "api", name: "API", kind: "worker" }] }).warnings.filter((w) => w.message.includes("種類の名前として読まれ"))
@@ -1857,22 +1752,8 @@ if (!filter) prep().catch(() => {})
         },
       ],
     },
-    doc: "```devview users D-1 Q-1 I-1\n```",
+    doc: "```devview users\n```",
   }
-  // 判断・未決事項・影響は、どれも要素の ID と同じく「テーブル名.列名」(新規の列も)を受け、ない列は同じ言い方のエラーにする
-  const targets = (t) => ({
-    decisions: [{ id: "D-1", title: "t", targets: [t] }],
-    questions: [{ id: "Q-1", text: "q", target: t }],
-    impacts: [{ id: "I-1", when: "a", then: "b", targets: [t] }],
-  })
-  const okCol = validate({ ...base, ...targets("users.deleted_at") })
-  if (okCol.errors.length) fail(`判断・未決事項・影響の対象に書いた「テーブル名.列名」を check が受けない(${okCol.errors.map((e) => `${e.path} ${e.message}`).join(" / ")})`)
-  const noCol = validate({ ...base, ...targets("users.nothing") }).errors.filter((e) => e.message.includes("「テーブル名.列名」"))
-  if (noCol.map((e) => e.path).join() !== "decisions.0.targets.0,impacts.0.targets.0,questions.0.target")
-    fail(`ない列を指した判断・未決事項・影響を、同じ言い方で知らせない(${noCol.map((e) => e.path).join() || "なし"})`)
-  // 照合は要素ごと、ストーリーの refs はフロー・API・部品なので、列やテーブルを書いたら書く場所を案内する
-  const review = validate({ ...base, review: { items: [{ target: "users.deleted_at", status: "ok" }] } }).errors.find((e) => e.path === "review.items.0.target")
-  if (!review?.message.includes('テーブル "users"')) fail(`照合の対象に列を書いたとき、テーブルに付けるよう案内しない(${review?.message})`)
   const story = validate({ ...base, stories: [{ id: "US-1", who: "a", want: "b", refs: ["users"] }] }).errors.find((e) => e.path === "stories.0.refs.0")
   if (!story?.message.includes("[[users]]")) fail(`ストーリーの refs にテーブルを書いたとき、文の [[ ]] で書くよう案内しない(${story?.message})`)
   // しきい値の系列は、末尾の単位と「(見込み)」を省いても当たる。見込みを書けば見込みの系列に、省いて複数に当たれば候補を知らせる
@@ -1899,19 +1780,12 @@ if (!filter) prep().catch(() => {})
     if (g.type !== "chart") throw new Error("chart として読めない")
     if (chartTimes(g.chart)) fail(`時刻でない横軸 ${xs.join(" / ")} が時間の軸に読まれる(等間隔の文字の軸にならない)`)
   }
-  // ID の重なりは、どの種類のどこと重なったかを両方とも言う(図・クラス図・注目点も同じ名前空間)
+  // ID の重なりは、どの種類のどこと重なったかを両方とも言う(図・クラス図も同じ名前空間)
   const dupView = validate({ ...base, doc: "x", components: [{ id: "api", name: "API", kind: "worker" }], views: [{ id: "api", title: "v" }] }).errors.find(
     (e) => e.path === "views.0.id",
   )
   if (!dupView || !/コンポーネント\(components\.0\.id\)/.test(dupView.message) || !/図\(views\)\(views\.0\.id\)/.test(dupView.message))
     fail(`コンポーネントと図の ID の重なりで、重なった両方の場所を言わない(${dupView?.message})`)
-  const dupFocus = validate({
-    ...base,
-    doc: "x",
-    components: [{ id: "R-1", name: "R", kind: "worker" }],
-    review: { focus: [{ id: "R-1", title: "t", aspect: "ux" }] },
-  }).errors.find((e) => e.path === "review.focus.0.id")
-  if (!dupFocus?.message.includes("components.0.id")) fail(`注目点と部品の ID の重なりで、相手の場所を言わない(${dupFocus?.message})`)
   // 状態遷移図に結んだ列(column:)の値と図の状態のずれ: 図にない値・列にない状態は注意、ない列はエラー、値のない列は values を書くよう注意
   const stTable = (values = undefined) => ({
     components: [{ id: "db", name: "DB", kind: "db" }],
@@ -1944,7 +1818,7 @@ if (!filter) prep().catch(() => {})
     fail("値(values)のない列を結んだ状態遷移図で、check が values を書くよう知らせない")
 }
 
-// check: 注目点の対象は「テーブル名.列名」も受ける。すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
+// check: すべてのメソッドは ANY(* でも同じ)。エラーに change と headers を書ける。
 // 索引の列はそのテーブルの列で、降順は「列名 DESC」
 {
   const fail = (m) => failures.push(`[order-history] ${m}`)
@@ -1954,23 +1828,10 @@ if (!filter) prep().catch(() => {})
   if (!clean.ok || clean.warnings.length) fail(`見本が check を注意なしで通らない(${[...clean.errors, ...clean.warnings].map((w) => `${w.path} ${w.message}`).join(" / ")})`)
   if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.method !== "ANY") fail("method の * が ANY に読まれない")
   if (clean.spec?.endpoints.find((e) => e.id === "E-2")?.errors[0].headers[0]?.name !== "Retry-After") fail("エラーの headers が読まれない")
-  const bad = structuredClone(spec)
-  bad.review.focus[0].targets.push("orders.nothing")
-  if (!validate({ ...bad, doc }).errors.some((e) => e.path === "review.focus.0.targets.2")) fail("注目点の対象のない列を check が知らせない")
   const idx = structuredClone(spec)
   idx.data.tables[0].indexes[0].columns.push("nothing DESC")
   if (!validate({ ...idx, doc }).errors.some((e) => e.path === "data.tables.0.indexes.0.columns" && e.message.includes('"nothing"')))
     fail("索引のない列を check が知らせない(DESC を除いた列名で照らす)")
-}
-
-// check: 削除する部品をレビューで未実装(missing)にしたら注意する(構成図ではこの印を出さないので、書き手に直してもらう)
-{
-  const spec = JSON.parse(readFileSync(join(root, "scripts/fixtures/gateway.json"), "utf8"))
-  const doc = `${readFileSync(join(root, "scripts/fixtures/gateway.md"), "utf8")}\n## レビュー\n\n\`\`\`devview review\n\`\`\`\n`
-  const warned = (status) =>
-    validate({ ...spec, doc, review: { items: [{ target: "legacy", status, note: "残っている" }] } }).warnings.some((w) => w.path === "review.items.0.status")
-  if (!warned("missing")) failures.push("[gateway] 削除する部品をレビューで未実装にしても、check が注意しない")
-  if (warned("diff")) failures.push("[gateway] 削除する部品のレビューが diff でも、check が未実装の注意を出す")
 }
 
 // check: 箱と線の図。図の中の id で線の両端・集約を照らす
@@ -2025,7 +1886,6 @@ if (!filter) prep().catch(() => {})
       ],
       endpoints: [{ id: "E-1", method: "GET", path: "/", component: "a", requestNoBody: true, response: { status: "200", noBody: true } }],
       flows: [{ id: "F-1", title: "f", participants: ["a", "b"], steps: [{ from: "a", to: "b", label: "x", say: "結果を記録します。" }] }],
-      decisions: [{ id: "D-1", title: "t", targets: ["E-1", "F-1", "b"] }],
     }
     edit(s)
     const got = safe(path, s)
@@ -2344,7 +2204,8 @@ const checkWidth = async (width: number) => {
   if (m.toc && (m.toc.l < 0 || m.toc.r > m.area.l)) failures.push(`${tag} 目次が左のサイドバーに収まらない`)
   const wideOk = (m, p) => (p.name === "diff" || p.name === "code") && p.l >= m.area.l - 1 && p.r <= m.area.r + 1 && p.l <= m.col.l + 1 && p.r >= m.col.r - 1
   const aligned = (m, tag) => {
-    if (m.parts.length < 10) failures.push(`${tag} 幅を確かめる部品が見つからない(${m.parts.length} 個)`)
+    for (const kind of ["arch", "embed", "diff", "表"])
+      if (!m.parts.some((p) => p.name === kind)) failures.push(`${tag} 幅を確かめる部品が見つからない(${kind}、対象 ${m.parts.map((p) => p.name)})`)
     for (const p of m.parts)
       if ((Math.abs(p.l - m.col.l) > 1 || Math.abs(p.r - m.col.r) > 1) && !wideOk(m, p))
         failures.push(`${tag} ${p.name} の左右の端が列と揃っていない(左 ${Math.round(p.l - m.col.l)}px・右 ${Math.round(p.r - m.col.r)}px)`)
@@ -3376,25 +3237,6 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
           const colored = await app.locator("#root").evaluate((r) => r.querySelectorAll('span[style*="--color-code-fn"], span[style*="--color-new"]').length)
           if (!colored) throw new Error("コードに色が付いていない")
         })
-      // 推す案は未決事項の下の1文「案n を推す。」だけで示す。どの文書でも、案の名前の太さ・「推す案」の字・推す案の行の塗りと枠で重ねて示さない
-      if (await app.locator("main [data-reason]").count())
-        await step(`spec ${s} ${v} recommend once`, async () => {
-          const bad = await app.locator("main").evaluate((m) =>
-            [...m.querySelectorAll("[data-reason]")].flatMap((r) => {
-              const card = r.closest("[data-ref]")
-              const out = [...card.querySelectorAll("[data-recommend]")].map(() => `${card.dataset.ref}: 「推す案」の字`)
-              if (new Set([...card.querySelectorAll("[data-option-name]")].map((e) => getComputedStyle(e).fontWeight)).size > 1)
-                out.push(`${card.dataset.ref}: 案の名前の太さが違う`)
-              for (const row of card.querySelectorAll('[data-option="recommend"]'))
-                for (const x of [row, ...row.querySelectorAll("*")]) {
-                  const cs = getComputedStyle(x)
-                  if (!/rgba\(.*, 0\)$|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0) out.push(`${card.dataset.ref}: 推す案の行の塗り・枠`)
-                }
-              return out
-            }),
-          )
-          if (bad.length) throw new Error(`推す案を未決事項の下の1文のほかでも示している(${[...new Set(bad)].slice(0, 3).join(" / ")})`)
-        })
       // ピル(新規・変更・削除・障害)と手順図のラベルの字は、ライトでもダークでも、下に重なる地の色に対して 4.5:1 以上。
       // ピルの地は半透明(bg-new/14 など)なので、不透明な祖先の地から順に重ねて塗った色と比べる(地の色だけを読むと、下の白や灰を見落とす)。
       // 主の色(primary とその淡い段・輪)は墨と灰に寄せる(藍の色相を残さない。利用者が藍を AI っぽい配色と判断した)
@@ -3718,7 +3560,7 @@ const checkArch = async ([file, width], shared = undefined) => {
   const hasArch = (await arch.count()) > 0
   if (hasArch) await until(() => arch.evaluate((a) => !a.querySelector(".react-flow.invisible")), 5000)
   const r = !hasArch
-    ? { bad: [], lines: 0, titles: 0, impacts: [] }
+    ? { bad: [], lines: 0, titles: 0 }
     : await arch.evaluate((a) => {
         const bad = []
         const alnum = /[A-Za-z0-9]/
@@ -3755,18 +3597,12 @@ const checkArch = async ([file, width], shared = undefined) => {
           }
         }
         const titles = [...a.querySelectorAll(".react-flow__node-zone [data-zone-title]")]
-        const impacts = [...a.querySelectorAll(".react-flow__node-comp [data-impacts]")].map((e) => ({ zap: !!e.querySelector("svg"), text: e.textContent.trim() }))
-        return { bad, lines, titles: titles.length, impacts }
+        return { bad, lines, titles: titles.length }
       })
   for (const b of r.bad) failures.push(`${tag} ${b}`)
   if (file === "arch-text.html") {
     if (!r.lines) failures.push(`${tag} 折り返した箱の文字が見つからず、語の途中で折れないかを確かめられなかった`)
     if (r.titles < 2) failures.push(`${tag} ゾーンの見出しが見つからない(${r.titles})`)
-    const ids = r.impacts
-      .map((x) => x.text)
-      .sort()
-      .join(",")
-    if (ids !== "I-1,I-1 · I-2,I-2" || r.impacts.some((x) => !x.zap)) failures.push(`${tag} ⚡ の横に影響の ID が区切って出ていない(${ids})`)
   }
   // 線の端(矢じり)は、部品の箱の縁に載せた札(新規・変更・削除・クラウド・障害)に刺さらない。文書のどの図でも見る
   await until(() => page.locator("main").evaluate((m) => !m.querySelector(".react-flow.invisible")), 5000)
@@ -3907,12 +3743,6 @@ const checkArch = async ([file, width], shared = undefined) => {
       const boxes = [...f.querySelectorAll(".react-flow__node-comp [data-ref]")]
       const status = boxes.some((b) => b.dataset.status)
       if (status && boxes.some((b) => b.dataset.change || b.dataset.pill)) out.push(`${where}: 障害の図で、変更をピルか縁の色で出している`)
-      if (f.querySelector('.react-flow__node-comp [data-review="ok"]')) out.push(`${where}: 「設計どおり」の印が箱に出る`)
-      // 箱の実装レビューの印は、図で使っている状態だけが凡例にも並ぶ(印の意味が title でしか読めないままにしない)
-      const used = [...new Set([...f.querySelectorAll(".react-flow__node-comp [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
-      const listed = [...new Set([...block.querySelectorAll("[data-legend] [data-review]")].map((e) => e.dataset.review))].sort().join(" ")
-      if (used !== listed) out.push(`${where}: 実装レビューの印が凡例と合わない(箱 ${used || "なし"}・凡例 ${listed || "なし"})`)
-      if (used) seen.push("review-legend")
       const n = boxes.length
       for (const k of ["new", "modified", "removed"])
         if (n >= 3 && 2 * boxes.filter((b) => b.dataset.pill === k).length > n) out.push(`${where}: 「${k}」のピルが箱の半分を超えて付く`)
@@ -3989,11 +3819,6 @@ const checkArchFit = async ([file, width, height], page) => {
       .waitFor({ timeout: 10000 })
       .catch(() => {})
     await until(() => page.locator("main").evaluate((m) => !m.querySelector('[data-block="arch"] .react-flow.invisible')), 5000)
-  }
-  // 実装レビューの照合の印は構成図だけに出し、手順図の箱には出さない(手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める)
-  if (spec.review?.items?.length) {
-    const inFlow = await page.locator("main").evaluate((m) => m.querySelectorAll("[data-flow-steps] .react-flow__node-comp [data-review]").length)
-    if (inFlow) failures.push(`${tag} 手順図の箱に実装レビューの照合の印が出る(${inFlow} 個)`)
   }
   // checkArch は読み取るだけなので、最初の見え方の確かめ(置き換えの札を押す・説明に指を置く)より先に行う
   const same = `${file
@@ -4591,8 +4416,6 @@ const checkLayout = async (page) => {
     if (!opened) failures.push("[layout] 影の確かめで、大きく見る画面が開かない")
     if (shadowed.length) failures.push(`[layout] 重なって出るもの(ツールチップ・全画面の表示など)に影がある(${[...new Set(shadowed)].slice(0, 6).join(" / ")})`)
   }
-  // 判断・確認すること系(判断・未決事項・案の比較・影響・レビューの注目点・前提・囲み・表)は飾りを削って整える。
-  // 枠の中に枠を入れない(チップと、レビューの注目点のコードの抜き出しは除く)。置いた所の前提は枠なしの小見出しと箇条書き。
   // 決めてほしいこと(見出しなしの IMPORTANT)は、オレンジの字だけ(塗り・枠・アイコンなし)。
   // 表の見出しは塗らない。○×表の ✓ は目立たせず(緑は新規の意味)、記号の列は中央にそろえる
   const plainness = await page.evaluate(() => {
@@ -5687,10 +5510,7 @@ const checkSaga = async () => {
     // 節の見出し(##)の上の余白は、文書の終わりに足す「前提」もほかと同じ
     const tops = [...document.querySelectorAll("main article [data-heading][data-level='2']")].slice(1).map((h) => `${h.textContent}:${getComputedStyle(h).marginTop}`)
     const renamed = document.querySelector("main [data-block='er'] [data-renamed='after']")?.textContent.match(/←.*/)?.[0]
-    const atLine = [...document.querySelectorAll("main article [data-ref='R-1'] figure")].map(
-      (f) => `${f.querySelectorAll("[data-at-line]").length}:${!!f.querySelector("[data-line-outside]")}`,
-    )
-    return { events, alertChips, tall, broken, tops, renamed: renamed ?? "", atLine }
+    return { events, alertChips, tall, broken, tops, renamed: renamed ?? "" }
   }, spec)
   if (!r.events.length) fail("イベントのカードがない")
   for (const e of r.events) {
@@ -5698,44 +5518,11 @@ const checkSaga = async () => {
     if (e.returns) fail(`${e.id} はイベントなのに「返す」がある`)
     if (!e.payload) fail(`${e.id} のペイロードの表がない`)
   }
-  if (!r.alertChips.includes("Q-1")) fail(`囲みの中の (Q-1) がチップにならない(${r.alertChips.join(", ")})`)
   if (r.tall.length) fail(`文の中のチップが行より高い(${r.tall.join(", ")})`)
   if (r.broken.length) fail(`表の識別子が途中で折れるか、セルからはみ出す(${r.broken.join(", ")})`)
   if (new Set(r.tops.map((t) => t.split(":").pop())).size > 1) fail(`節の見出しの上の余白がそろわない(${r.tops.join(" / ")})`)
   // 改名は同じ行の左右の名前と ~ で読めるので、今の側に「← 前の名前」を重ねて添えない(1つの改名に印が5つ付いていた)
   if (r.renamed) fail(`ER図で名前を変えた列の今の側に、前の名前を重ねて添えている(${r.renamed})`)
-  if (r.atLine.join() !== "1:false,0:true") fail(`差分の見出しの行番号の行が強調されないか、外なのに知らせない(${r.atLine.join()})`)
-
-  // 構成図と手順図の部品の影響の札を押すと、その影響のカードへ移る(実際のマウスで、最初の ID の文字の上を押す。要素の click() だと、押せない札でも通る)
-  for (const [where, sel] of [
-    ["構成図", 'main [data-block="arch"] .react-flow [data-impacts]'],
-    ["手順図", 'main article [data-ref="F-1"] .react-flow [data-impacts]'],
-  ]) {
-    const tag = page.locator(sel).first()
-    if (!(await tag.count())) {
-      fail(`${where}に影響の札がない`)
-      continue
-    }
-    await tag.scrollIntoViewIfNeeded()
-    const at = await tag.evaluate((el) => {
-      const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim())
-      const rg = document.createRange()
-      rg.setStart(t, 0)
-      rg.setEnd(t, 1)
-      const b = rg.getBoundingClientRect()
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2, id: t.textContent.split("·")[0].trim() }
-    })
-    await page.mouse.click(at.x, at.y)
-    const shown = await until(() =>
-      page.evaluate((id) => {
-        const c = [...document.querySelectorAll(`main article [data-ref="${id}"]`)].find((e) => !e.closest(".react-flow"))
-        const b = c?.getBoundingClientRect()
-        return !!b && b.top < innerHeight && b.bottom > 0
-      }, at.id),
-    )
-    if (!shown) fail(`${where}の影響の札 ${at.id} を押しても、影響のカードへ移らない`)
-  }
-
   // 文書に出る文字は検索で引ける: 手順のラベル・表のセル・イベントの項目の説明・監視の値の名前
   const key = process.platform === "darwin" ? "Meta+k" : "Control+k"
   // 状態遷移図のきっかけ(文書にだけ書く図の中の文字)も
@@ -6203,13 +5990,7 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
     // 「段階 | すること」の表: 短い「段階」の列は狭く、長い「すること」の列に幅を回す
     const steps = [...document.querySelectorAll("main article [data-table] table")].find((t) => t.querySelector("th")?.textContent === "段階")
     const stepCols = steps && [...steps.querySelectorAll("th")].map((th) => Math.round(box(th).width))
-    // データの文(判断の理由など)の中の、[[ ]] で囲まない ID: 文書にある要素ならチップに、ない ID や語の一部(COVID-19)は文字のまま
-    const d2 = document.querySelector('main article [data-ref="D-2"]')
-    const data = d2 && {
-      chips: [...d2.querySelectorAll("p [data-inline-ref]")].map((c) => c.textContent),
-      text: d2.querySelector("p")?.textContent ?? "",
-    }
-    return { bad, counts, tocShown, data, compChip, stepCols }
+    return { bad, counts, tocShown, compChip, stepCols }
   })
   for (const b of bad.bad) failures.push(`${tag} ${b}`)
   if (file === "text.html") {
@@ -6218,13 +5999,6 @@ const checkText = async (file, [width, zoom]: readonly [number, number]) => {
       failures.push(`${tag} 文の中の [[search]] が部品の名前とアイコンのチップにならない(${JSON.stringify(bad.compChip)})`)
     if (!bad.stepCols || !(bad.stepCols[0] * 3 < bad.stepCols[1]))
       failures.push(`${tag} 「段階 | すること」の表で、短い「段階」の列が狭く、「すること」の列が広くならない(${bad.stepCols?.join(" / ")}px)`)
-    const d = bad.data
-    if (!d) failures.push(`${tag} 判断 D-2 のカードが見つからない`)
-    else {
-      if (!d.chips.includes("D-1")) failures.push(`${tag} データの文の中の D-1 がチップにならない(${d.text})`)
-      if (d.chips.some((c) => c !== "D-1")) failures.push(`${tag} 文書にない ID か語の一部がチップになる(${d.chips.join(", ")})`)
-      if (!d.text.includes("D-9") || !d.text.includes("COVID-19")) failures.push(`${tag} 文書にない ID か語の一部が文から消える(${d.text})`)
-    }
     // チップのホバーで出る概要は、本文の列の中に収まり、左の目次に重ならない。列の右端にいちばん近いチップで確かめる
     if (bad.tocShown) {
       const hovered = await page.evaluate(() => {
@@ -7562,81 +7336,6 @@ const checkPlayAttach = async (page, fail) => {
 
 const checkMetrics = async (page) => {
   const fail = (m) => failures.push(`[metric] ${m}`)
-  const table = page.locator('main article [data-ref="Q-9"] [data-option-table]').first()
-  if (
-    !(await table.waitFor({ timeout: 10000 }).then(
-      () => true,
-      () => false,
-    ))
-  )
-    fail("metrics を書いた未決事項(Q-9)のカードに、案を比べる表が出ない")
-  else {
-    const t = await table.evaluate((e) => {
-      // 行が案、列が項目。セルは右揃えの数だけ(大きさの棒は置かない)
-      const col = (n) => [...e.querySelectorAll(`[data-metric-cell="${n}"]`)]
-      const probe = document.createElement("i")
-      e.append(probe)
-      const tone = (v) => ((probe.style.color = `var(${v})`), getComputedStyle(probe).color)
-      const ink = tone("--color-ink")
-      const green = tone("--color-new")
-      probe.remove()
-      const card = e.closest('[data-ref="Q-9"]')
-      const rec = e.querySelector('[data-option-row="2"]')
-      const filled = (x) => {
-        const c = getComputedStyle(x).backgroundColor
-        return c !== "rgba(0, 0, 0, 0)" && c !== "transparent"
-      }
-      return {
-        rows: e.querySelectorAll("[data-option-row]").length,
-        heads: [...e.querySelectorAll("[data-metric-head]")].map((h) => h.textContent),
-        // 案の名前は語の切れ目で折る(狭い列で「オンデマンドのま/ま」と語の途中で折れないように)
-        phrase: [...e.querySelectorAll("[data-option-name]")].map((x) => getComputedStyle(x).wordBreak),
-        cost: col("月額").map((c) => c.querySelector("[data-num]")?.textContent),
-        align: col("月額").map((c) => getComputedStyle(c.querySelector("[data-num]")).textAlign),
-        bestCost: col("月額").map((c) => c.dataset.best !== undefined),
-        bestRate: col("処理量").map((c) => c.dataset.best !== undefined),
-        bestWork: col("工数").map((c) => c.dataset.best !== undefined),
-        // いちばん良い値は数の太さだけで示す(緑は新規の意味なので使わない)
-        bestLook: [...e.querySelectorAll("[data-best] [data-num]")].map((n) => ({ weight: +getComputedStyle(n).fontWeight, color: getComputedStyle(n).color })),
-        ink,
-        green,
-        // 推す案はピル・塗り・枠・太さ・「推す案」の字で示さない(未決事項の下の1文だけ。表の太字は「いちばん良い値」の意味だけ)
-        recFilled: !!rec && [rec, ...rec.querySelectorAll("*")].some(filled),
-        recLabel: rec?.querySelector("[data-recommend]")?.textContent ?? "",
-        recWeight: rec ? +getComputedStyle(rec.querySelector("[data-option-name]")).fontWeight : 0,
-        reason: card?.querySelector("[data-reason]")?.textContent ?? "",
-        listed: card ? card.querySelectorAll("li[data-option]").length : -1,
-        // 列に入るときは横に送らない。入らないときだけ横に送り、続きのある端をフェードさせる枠(HScroll)に入れる
-        fits: (() => {
-          const h = e.closest("[data-hscroll]")
-          return h ? h.scrollWidth <= h.clientWidth + 1 : null
-        })(),
-      }
-    })
-    if (t.rows !== 3) fail(`案を比べる表の行が案の数(3)でない(${t.rows})`)
-    // 良い向きは既定と違う「多いほど良い」の列(処理量)だけに書く。単位は括弧なしで項目名の下に
-    if (
-      t.heads.length !== 4 ||
-      t.heads.some((h) => h.includes("少ないほど")) ||
-      !t.heads[3].includes("多いほど良い") ||
-      !t.heads[0].includes("円") ||
-      t.heads.some((h) => /[()（）]/.test(h))
-    )
-      fail(`案を比べる表の列の見出しに、単位と多いほど良い列の向きが括弧なしで出ない(${t.heads.join(" / ")})`)
-    if (!t.phrase.length || !t.phrase.every((w) => w === "auto-phrase")) fail(`案を比べる表の案の名前が語の切れ目で折られない(${t.phrase.join(",")})`)
-    if (t.cost[0] !== "1,280,000") fail(`案を比べる表の数が桁区切りで出ない(${t.cost[0]})`)
-    if (!t.align.every((a) => a === "right")) fail(`案を比べる表の数が右揃えでない(${t.align.join(",")})`)
-    if (t.bestCost.join() !== "false,false,true") fail(`小さいほど良い項目(月額)で、いちばん小さい値だけが強調されない(${t.bestCost.join()})`)
-    if (t.bestWork.join() !== "true,false,false") fail(`良い向きを書かない項目(工数)が、小さいほど良いとして強調されない(${t.bestWork.join()})`)
-    if (!t.bestLook.length || t.bestLook.some((b) => b.weight < 700 || b.color !== t.ink))
-      fail(`いちばん良い値が本文の色の太字でない(緑などの色が付く: ${JSON.stringify(t.bestLook[0])})`)
-    if (t.recFilled) fail("推す案の行に塗り(ピル・帯)がある")
-    if (t.recLabel || t.recWeight >= 600) fail(`推す案の行を、未決事項の下の1文のほかに太字か「推す案」の字でも示している(${t.recLabel}・${t.recWeight})`)
-    if (!t.reason.startsWith("案2 を推す。")) fail(`推す案と理由が未決事項の下の1文「案2 を推す。…」で出ない(${t.reason})`)
-    if (t.listed !== 0) fail(`表を出すとき、案が表の外の一覧にも出る(${t.listed})`)
-    if (t.fits === null) fail("案を比べる表が、続きのある端をフェードさせる横送りの枠に入っていない")
-    else if (!t.fits) fail("案3つ・項目4つの表が、本文の列に入らず横に送られる")
-  }
   // コードの色付けの関数・引数の色は、コードの地(soft)と差分の追加・削除の行の地の上でも 4.5:1 以上(ライト)
   const codeContrast = await page.evaluate(() => {
     const probe = document.createElement("i")
@@ -8122,7 +7821,7 @@ const checkCapture = async () => {
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
 }
-/** スライド・比較一覧の項目ごとに図がある文書。項目の中の図の書き出しと、ページの画像が今の項目で写ることを確かめる */
+/** スライドの項目ごとに図がある文書。項目の中の図の書き出しと、ページの画像が今の項目で写ることを確かめる */
 const selectDoc = () => {
   const d = join(dir, "selectcase")
   mkdirSync(d, { recursive: true })
@@ -8474,23 +8173,6 @@ const checkLandingSaga = async (page, fail) => {
   // チップで飛ぶと、URL の # が飛び先の ID になる(そのまま URL を渡せば同じ所を開ける)
   const chipHash = await page.evaluate(() => decodeURIComponent(location.hash))
   if (chipHash !== "#processed_events") fail(`チップで飛んだ後の URL の # が飛び先の ID にならない(${chipHash})`)
-  // 図の影響の札: 複数の ID の札は、押した ID(最後の ID)の影響へ移る
-  const multi = page.locator('main [data-block="arch"] .react-flow [data-impacts]').filter({ hasText: "·" }).first()
-  if (await multi.count()) {
-    await multi.scrollIntoViewIfNeeded()
-    const at = await multi.evaluate((el) => {
-      const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.includes("·"))
-      const id = t.data.split("·").at(-1).trim()
-      const i = t.data.lastIndexOf(id)
-      const rg = document.createRange()
-      rg.setStart(t, i)
-      rg.setEnd(t, i + 1)
-      const b = rg.getBoundingClientRect()
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2, id }
-    })
-    await page.mouse.click(at.x, at.y)
-    if (!(await arrived(`[data-ref="${at.id}"]`))) fail(`影響の札の ${at.id} を押しても、その影響のカードに着かない`)
-  }
   // 検索: 候補の文が一致した語の前後で割れず、所属が添えられ、Enter で移った先に着く
   await page.keyboard.press(key)
   await page.locator("[cmdk-input]").fill("ack 前")
@@ -8600,23 +8282,17 @@ const checkNested = async () => {
     join(src, "nested.json"),
     JSON.stringify({
       feature: { id: "nested", title: "入れ子" },
-      decisions: [{ id: "D-1", title: "判断", why: "理由" }],
-      assumptions: ["前提の文"],
-      views: [{ id: "V-1", title: "添付の図", ids: ["D-1"] }],
+      stories: [{ id: "US-1", who: "利用者", want: "投稿", acceptance: ["投稿を確認"] }],
+      views: [{ id: "V-1", title: "添付の図", ids: ["US-1"] }],
     }),
   )
   writeFileSync(
     join(src, "nested.md"),
     `# 入れ子\n\n## 前の節\n\n添付の図は [[V-1]]。\n\n\`\`\`states\n待機 -> 実行中: 始める\n実行中 -> 待機: 止める\n\`\`\`\n\n## 比較の節\n\n` +
-      "````compare 前 | 後 | 同じ操作\n前の文。\n---\n### 比較の中の見出し\n答えの文。\n```devview D-1\n```\n```devview assumptions\n```\n````\n\n" +
-      // 上の段の前提は、前にある比較の中の前提より後に置く(上の段の前提が、入れ子の中の前提に負けて消えないか)
-      `## 後の節\n\n\`\`\`devview assumptions\n\`\`\`\n\n\`\`\`devview D-1\n\`\`\`\n\n${paras}\n`,
+      "````compare 前 | 後 | 同じ操作\n前の文。\n---\n### 比較の中の見出し\n答えの文。\n```devview US-1\n```\n````\n\n" +
+      `## 後の節\n\n\`\`\`devview US-1\n\`\`\`\n\n${paras}\n`,
   )
   await fixtureHtml("nested.html", join(src, "nested.md"))
-  // 前後の比較の中にだけ前提を置いた文書(上の段に置き場所がないので、終わりの前提の節に1回だけ出る)
-  writeFileSync(join(src, "compare-only.json"), JSON.stringify({ feature: { id: "compare-only", title: "比較の中の前提" }, assumptions: ["前提の文"] }))
-  writeFileSync(join(src, "compare-only.md"), "# 比較の中の前提\n\n````compare 前 | 後 | 同じ操作\n前の文。\n```devview assumptions\n```\n---\n後の文。\n````\n")
-  await fixtureHtml("compare-only.html", join(src, "compare-only.md"))
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
   await page.goto(base + "nested.html")
@@ -8631,33 +8307,14 @@ const checkNested = async () => {
     hrefs: [...document.querySelectorAll('nav[aria-label="目次"] a')].map((a) => a.getAttribute("href")),
     ids: [...document.querySelectorAll("main article [data-heading]")].map((h) => `#${h.id}`),
     inner: !!document.querySelector("main article [data-side] h4"),
-    cards: document.querySelectorAll('main article [data-ref="D-1"]').length,
+    cards: document.querySelectorAll('main article [data-ref="US-1"]').length,
     // 比較の中で先に描いたカードは、後の節ではチップにする
     chips: [...document.querySelectorAll("main article [data-drawn-again]")].filter((c) => !c.closest("[data-side]")).length,
-    assumptions: document.querySelectorAll("main article [data-assumptions]").length,
-    assumptionsInCompare: !!document.querySelector("main article [data-side] [data-assumptions]"),
   }))
   if (!r.title) fail("1ページの文書の題がヘッダーにない")
   if (!r.inner) fail("比較の中の見出しが描かれない")
   if (r.hrefs.join(" ") !== r.ids.join(" ")) fail(`目次の項目と本文の見出しの送り先が1つずつ対応しない(目次: ${r.hrefs.join(" ")} | 本文: ${r.ids.join(" ")})`)
   if (r.cards !== 1 || !r.chips) fail(`比較の中で描いたカードを後の節にも置くと、もう一度描かれる(カード ${r.cards} 枚・チップの行 ${r.chips})`)
-  if (r.assumptions !== 1) fail(`前提が ${r.assumptions} か所に描かれる(上の段の置き場所の1か所だけ)`)
-  if (r.assumptionsInCompare) fail("前提が、上の段の置き場所ではなく、前にある比較の中に描かれる(上の段の前提が消える)")
-  {
-    const p = await ctx.newPage()
-    await p.goto(base + "compare-only.html")
-    await p
-      .locator("main article [data-assumptions]")
-      .first()
-      .waitFor({ timeout: 10000 })
-      .catch(() => {})
-    const c = await p.evaluate(() => ({
-      n: document.querySelectorAll("main article [data-assumptions]").length,
-      inCompare: !!document.querySelector('main article [data-block="compare"] [data-assumptions]'),
-    }))
-    if (c.n !== 1 || c.inCompare) fail(`前後の比較の中にだけ置いた前提が、終わりの前提の節に1回だけ出ない(${c.n} か所・比較の中 ${c.inCompare})`)
-    await p.close()
-  }
 
   // 開いた直後の中身: 中身を描く箱が文書に入ったとき、もう中身がある
   await page.evaluate(() => {
@@ -9170,7 +8827,6 @@ function checkCoverage() {
     legend: "構成図の凡例",
     replaced: "削除した部品の置き換え先の札",
     tip: "構成図の部品の説明の吹き出し",
-    "review-legend": "実装レビューの印(設計と違う・未実装)のある構成図",
   }))
     if (!seen.has(k)) failures.push(`[部品] ${what}がどの文書にも出てこず、確かめられなかった`)
 }

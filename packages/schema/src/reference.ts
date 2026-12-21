@@ -1,5 +1,5 @@
 import type { z } from "zod"
-import { ASPECT_LABEL, Change, FocusAspect, Kind, KIND_ROLE, PROVIDERS, SERVICES, serviceProvider, Spec } from "./index"
+import { Change, Kind, KIND_ROLE, PROVIDERS, SERVICES, serviceProvider, Spec } from "./index"
 
 /**
  * スキルに載せる文書とデータの早見表を、スキーマから作る(手で書くと、スキーマを変えたときにずれる)。
@@ -138,7 +138,6 @@ export function dataReference(): string {
     "### 値の一覧",
     "",
     `- \`change\` は ${Change.options.map(code).join(" / ")}。既存のままなら付けない。`,
-    `- \`aspect\`(注目点の観点)は ${FocusAspect.options.map((x) => `${code(x)}(${ASPECT_LABEL[x]})`).join("・")}。`,
     `- \`kind\` は役割で選ぶ(アイコンと色だけに効く。サービス名は \`service\` か \`tech\` に)。どのクラウドでも役割の近いものを選ぶ: ${kinds}。`,
     ...servicesBullets,
   ]

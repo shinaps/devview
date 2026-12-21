@@ -109,17 +109,17 @@ switch (cmd) {
     process.exit(check(targets.length ? targets : [".devview"], args.includes("--strict")))
   }
   case "serve": {
+    if (args.includes("--hear")) {
+      console.error("未決事項の回答収集は廃止しました。--hear を外し、質問は本文に書いてください。")
+      process.exit(1)
+    }
     const port = Number(flag("--port", "4173") ?? 4173)
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       console.error(`${c.red}--port には 0〜65535 の数を指定してください。${c.reset}`)
       process.exit(1)
     }
     const { serve } = await import("./document-commands.js")
-    const code = await serve(
-      args.find((a) => a !== "--hear"),
-      port,
-      args.includes("--hear"),
-    )
+    const code = await serve(args[0], port)
     if (code) process.exit(code)
     break
   }

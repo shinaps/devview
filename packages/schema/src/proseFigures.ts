@@ -195,7 +195,6 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
     for (const id of ids) {
       if (spec.flows.some((f) => f.id === id) || spec.stories.some((s) => s.id === id) || id === "stories") add("flow", "steps", "structure")
       if (comps.has(id) || spec.endpoints.some((e) => e.id === id) || id === "api" || id === "data") add("structure", "flow")
-      if (spec.questions.some((q) => q.id === id && q.metrics.length) || spec.impacts.some((x) => x.id === id) || id === "impacts") add("numbers")
     }
   }
   return out

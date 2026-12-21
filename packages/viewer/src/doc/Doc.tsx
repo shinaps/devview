@@ -1,6 +1,5 @@
 import { Sections } from "../guide/Manual"
-import { Deck, Directory } from "./Collection"
-import { AnswerSession, AnswerBox, Choice, useQuestionVisible } from "./Answers"
+import { Deck } from "./Collection"
 import { Live } from "./Live"
 import { Trace } from "./Trace"
 import { isFigurePart, partTitle } from "../lib/figures"
@@ -13,14 +12,12 @@ import {
   parentIds,
   FIGURE_LABEL,
   LIST_KINDS,
-  visibleMetrics,
   parseDoc,
   parseInlineSpec,
   type Span,
   type DocBlock,
   type DocHeading,
   type ListKind,
-  type Question,
   type Spec,
   type Story,
   type View,
@@ -28,13 +25,12 @@ import {
 } from "@shinaps/devview-schema"
 import { ArrowLeft } from "lucide-react"
 import { flushSync } from "react-dom"
-import { createContext, Fragment, useCallback, useContext, useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { Checks, chipsClass, CodeBlock, ColumnLink, HScroll, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Checks, chipsClass, CodeBlock, ColumnLink, DocumentItem, RefChip, STATES_COLUMN_ATTR } from "../components/parts"
 import { CodeFence } from "../components/CodeFence"
-import { assumptionsEnd, ASSUMPTIONS_HEAD, autoSections, docText, QUESTIONS_HEAD } from "../lib/doc"
+import { docText } from "../lib/doc"
 import { cn } from "@/lib/utils"
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Heading, Markdown, Prose } from "../components/Markdown"
+import { Markdown, Prose } from "../components/Markdown"
 import { ImageNotes } from "../components/ImageNotes"
 import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
@@ -61,15 +57,13 @@ import { Journey } from "./Journey"
 import { Progress } from "./Progress"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
-import { ImpactCard } from "./Impacts"
-import { FocusCard, ReviewList, ReviewSummary } from "./Review"
 import { EndpointCard, EndpointGroup } from "./Api"
 import { FlowBlock } from "./Flow"
 import { CopyMenu } from "../components/CopyMenu"
 import { BoxDiagram } from "./BoxDiagrams"
 
 /**
- * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・影響・レビューの注目点・
+ * 画面そのもの。エージェントが人に見せたいことを読む順に書いた Markdown を上から描き、間に部品(API・テーブル・
  * ストーリーと手順図・構成図・差分・一覧・タイムライン・状態遷移図・ファイルツリー・指標のカード・前後の比較)を埋め込む。部品は詳しい中身を最初から全部出し、押して開く所は作らない(文書だけで全部わかるように)。
  * 文は読みやすい幅で折り返し、部品は幅いっぱいに広げる。どちらも同じ左端から始める
  */
@@ -94,16 +88,14 @@ export function DocExample({ source, thumbnail = false }: { source: string; thum
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
   return (
     <OrientKeyCtx value="devview:orient:guide">
-      <AnswerSession example key={source}>
-        <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-          <DocPlanCtx value={plan}>
-            {blocks.map((block, i) => (
-              <Block key={i} block={block} />
-            ))}
-          </DocPlanCtx>
-        </article>
-        {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
-      </AnswerSession>
+      <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+        <DocPlanCtx value={plan}>
+          {blocks.map((block, i) => (
+            <Block key={i} block={block} />
+          ))}
+        </DocPlanCtx>
+      </article>
+      {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
     </OrientKeyCtx>
   )
 }
@@ -137,8 +129,6 @@ export function DocContent({ heads }: { heads: DocHeading[] }) {
   // 構成図に渡す強調の配列を、描き直しのたびに作り直さない(作り直すと配置し直しになる)
   const blocks = useMemo(() => parseDoc(docText(model.spec)), [model.spec])
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
-  // ビューアが足す節(見出しより前の未決事項・終わりの前提)。本文に見出しを出し、目次は outline が同じ規則で項目にする。終わりの前提は最初のページだけ
-  const auto = useMemo(() => autoSections(model.spec, blocks, assumptionsEnd(model)), [model, blocks])
   // 見出しの id は目次と同じ outline で文書全体を通して決め、ブロックごとに渡す(同じ見出しが別のブロックにあっても一意になる)
   const idsOf = (block: number | "end") => heads.filter((h) => h.block === block).map((h) => h.id)
   // ほかのページでは、題はそのページの題(文書の題はページの木の頭に出る)
@@ -150,25 +140,14 @@ export function DocContent({ heads }: { heads: DocHeading[] }) {
         {!staged && <BackButton />}
         <h1 className="text-xl font-semibold tracking-[-0.02em]">{sub?.title ?? f.title}</h1>
         {!sub && f.summary && <p className="mt-1.5 text-base text-muted-foreground">{f.summary}</p>}
-        {/* 照合の件数は要約の後に置く(題と、題を説明する1行の間に挟むと、2つが離れる) */}
-        {!sub && <ReviewSummary />}
       </header>
       {/* data-doc-id は部品の画像のファイル名に使う(lib/capture)。ページを替えたら本文を作り直す(前のページの図の状態を引きずらない) */}
       <article key={model.page} data-doc-id={f.id} data-page={model.page} className="text-base leading-[1.8]">
         <DocPlanCtx value={plan}>
           {blocks.map((b, i) => (
-            <Fragment key={i}>
-              {i === auto.questions && (
-                <Heading level={2} toc id={idsOf(i)[0]} data-toc="questions">
-                  {QUESTIONS_HEAD}
-                </Heading>
-              )}
-              <Block block={b} headIds={idsOf(i)} />
-            </Fragment>
+            <Block key={i} block={b} headIds={idsOf(i)} />
           ))}
         </DocPlanCtx>
-        {/* 書き手が前提の置き場所(```devview assumptions)を選ばなかったときも、終わりに必ず出す(数字や判断の前提が読み手に見えないままにならないように) */}
-        {auto.end && <Assumptions end id={idsOf("end")[0]} />}
         {guide && sectionPage?.sections && (
           <div className="@container mt-7 space-y-7">
             <Sections key={model.page} page={sectionPage} guide={guide} example={new URL(location.href).searchParams.get("example") ?? undefined} />
@@ -196,34 +175,6 @@ function BackButton() {
       <ArrowLeft aria-hidden="true" className="size-4" />
       {back}
     </button>
-  )
-}
-
-/**
- * データに書いた前提。```devview assumptions を置いた所か、置かなければ文書の終わりに出す
- * (「Node 22 が要る」のような手順より前に要る前提は、終わりに回すと手順を始めてから気づくことになる)。
- * 終わりに出すときは文書の1つの節なので、書き手の ## と同じ見出しにして目次にも載せる(outline が同じ規則で項目にする)。
- * 置いた所に出すときは節の途中のまとまりなので、見出しではなく小見出しの字にする(目次に載せると、節の途中のまとまりが節に見える)
- */
-function Assumptions({ end, id }: { end?: boolean; id?: string }) {
-  const { model } = useSpecData()
-  if (!model.spec.assumptions.length) return null
-  const list = <Markdown text={model.spec.assumptions.map((a) => `- ${a}`).join("\n")} />
-  if (end)
-    return (
-      <section data-assumptions>
-        <Heading level={2} toc wrapped id={id}>
-          {ASSUMPTIONS_HEAD}
-        </Heading>
-        {list}
-      </section>
-    )
-  return (
-    // 枠は付けない(前提のまとまりは小見出しと箇条書きで分かる。枠で囲むと、本文の部品の枠と同じ重さに見える)
-    <section data-assumptions className="my-6">
-      <p className="text-sm font-semibold text-muted-foreground">{ASSUMPTIONS_HEAD}</p>
-      <div className="[&>:first-child]:mt-1 [&>:last-child]:mb-0">{list}</div>
-    </section>
   )
 }
 
@@ -434,7 +385,7 @@ function SiteCard({ block: b }: { block: Extract<DocBlock, { type: "preview" }> 
 }
 // 図になる部品(Part)を足す・包み方を変えるときは、描かずに図を求める lib/figures の figureParts も同じ対応に直す(devview image の図の一覧と番号)
 export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string[] }) {
-  const { planOf, assumptions } = useContext(DocPlanCtx)
+  const { planOf } = useContext(DocPlanCtx)
   const nested = (x: DocBlock) => <Block block={x} />
   switch (b.type) {
     case "md":
@@ -573,9 +524,6 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
       )
     case "embed":
       return <Embeds plan={planOf(b)} />
-    case "assumptions":
-      // 前提は最初の置き場所にだけ出す(2つ目からは同じ前提が重なるだけ。check が知らせる)
-      return b === assumptions ? <Assumptions /> : null
   }
 }
 
@@ -640,10 +588,9 @@ function CollectionBlock({ block: b }: { block: Extract<DocBlock, { type: "selec
   }, [staged])
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
-  const View = b.presentation === "deck" ? Deck : Directory
   return (
     <div ref={root} data-block={b.presentation} data-select-item={item.name} data-select-count={b.items.length} data-select-index={b.items.indexOf(item)} className="mt-7 mb-6">
-      <View
+      <Deck
         key={reset}
         // 一覧は初期表示だけ。文中リンクや画像保存でページを指定されたら、その1枚を描く。
         data={reset && b.overview ? { ...b, overview: false } : b}
@@ -704,8 +651,6 @@ function Embeds({ plan }: { plan: Plan }) {
 function Embed({ id, story }: { id: string; story?: StoryPlan }) {
   const { model } = useSpecData()
   const s = model.spec
-  const focus = s.review?.focus.find((x) => x.id === id)
-  if (focus) return <FocusCard f={focus} />
   const ref = model.refs.get(id)
   if (!ref) return null
   switch (ref.kind) {
@@ -715,8 +660,6 @@ function Embed({ id, story }: { id: string; story?: StoryPlan }) {
       return <TableCard t={s.data.tables.find((t) => t.name === id)!} />
     case "bucket":
       return <BucketCard b={s.data.buckets.find((b) => b.name === id)!} />
-    case "impact":
-      return <ImpactCard impact={model.impacts.get(id)!} />
     case "story":
     case "flow":
       return <StoryFlow id={id} story={story} />
@@ -726,10 +669,6 @@ function Embed({ id, story }: { id: string; story?: StoryPlan }) {
           <ViewBody view={s.views.find((v) => v.id === id)!} />
         </div>
       )
-    case "decision":
-      return <DecisionCard id={id} />
-    case "question":
-      return <QuestionCard id={id} />
     case "model":
       return <BoxDiagram id={id} />
   }
@@ -808,204 +747,6 @@ function ViewBody({ view }: { view: View }) {
   )
 }
 
-/** 判断。何を選んだか・なぜ・見送った案 */
-function DecisionCard({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const d = model.decisions.get(id)!
-  return (
-    <DocumentItem id={id} title={d.title}>
-      <div className="grid max-w-prose gap-2 text-sm">
-        {d.why && (
-          <p className="text-base leading-relaxed">
-            <Prose text={d.why} />
-          </p>
-        )}
-        {/* 見送った案は、未決事項の「案1」と同じく小さな字の札を頭に置いて並べる(太字のラベルとコロンは、本文より強く見えて選んだ案と取り違える) */}
-        {d.alt && (
-          <p data-alt className="flex items-baseline gap-2 text-muted-foreground">
-            <span className="flex-none text-fine text-faint">見送った案</span>
-            <span>
-              <Prose text={d.alt} />
-            </span>
-          </p>
-        )}
-      </div>
-    </DocumentItem>
-  )
-}
-
-function QuestionCard({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const group = useId()
-  const q = model.questions.get(id)!
-  if (!useQuestionVisible(q)) return null
-  // 推す案の番号が案の数を超える(check が知らせる)ときは、推す案はないものとして理由だけを出す
-  const rec = q.recommend && q.recommend <= q.options.length ? q.recommend : undefined
-  const metrics = visibleMetrics(q)
-  const table = metrics.length > 0 && q.options.length > 0
-  return (
-    <DocumentItem id={id} tone="warn" title={<Prose text={q.text} />}>
-      <div className="grid min-w-0 gap-4">
-        {/* 推す案の1文は案を並べた後に置く(先に「案1 を推す」と読んでも、案1 が何かはまだ読んでいない) */}
-        {table ? (
-          <OptionTable group={group} q={q} metrics={metrics} />
-        ) : (
-          q.options.length > 0 && (
-            <ol className="grid gap-4">
-              {q.options.map((o, i) => (
-                <li key={i} data-option={rec === i + 1 ? "recommend" : ""} className="grid content-start gap-y-1 text-sm">
-                  <Choice group={group} q={q} index={i}>
-                    <span className="flex items-baseline gap-2 text-base">
-                      <OptionNo n={i + 1} />
-                      <OptionName>{o.title}</OptionName>
-                    </span>
-                  </Choice>
-                  <ProsCons pros={o.pros} cons={o.cons} />
-                </li>
-              ))}
-            </ol>
-          )
-        )}
-        {(rec || q.reason) && (
-          <p data-reason className="text-base leading-relaxed">
-            {rec && <>案{rec} を推す。</>}
-            {q.reason && <Prose text={q.reason} />}
-          </p>
-        )}
-        {(q.owner || q.due) && (
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            {q.owner && (
-              <span data-owner>
-                <span className="text-muted-foreground">{q.survey ? "回答者" : "決める人"}</span> {q.owner}
-              </span>
-            )}
-            {q.due && (
-              <span data-due>
-                <span className="text-muted-foreground">期限</span> {q.due}
-              </span>
-            )}
-          </p>
-        )}
-        <AnswerBox q={q} />
-      </div>
-    </DocumentItem>
-  )
-}
-
-/** 案の番号。推す案の1文や本文から「案2」と指すための名前 */
-function OptionNo({ n }: { n: number }) {
-  return <span className="flex-none text-muted-foreground">案{n}</span>
-}
-
-/** 案の名前。推す案かどうかで見た目を変えない(推す案は未決事項の文の下の1文で言う) */
-function OptionName({ children }: { children: string }) {
-  // 案の名前は語の切れ目で折る(1文字ずつ折れる日本語は「オンデマンドのま/ま」のように語の途中で切れる)
-  return (
-    <span data-option-name className="font-medium [word-break:auto-phrase]">
-      {children}
-    </span>
-  )
-}
-
-/**
- * 案の長所(＋)と短所(−)。記号の形で見分けられ、色は補助。
- * 読み上げでは記号を読ませず「長所」「短所」の言葉を見えない文字で添える(role のない span の aria-label は読まれない)
- */
-function ProsCons({ pros, cons }: { pros?: string; cons?: string }) {
-  // 記号は同じ幅の列に置き、＋と−の幅の違いで文の頭がずれないようにする(折り返した行も文の頭に揃う)。
-  const line = (mark: string, tone: string, label: string, text?: string) =>
-    text ? (
-      <span className="grid grid-cols-[1em_minmax(0,1fr)] items-baseline gap-x-1.5">
-        <span aria-hidden="true" className={cn("text-center", tone)}>
-          {mark}
-        </span>
-        <span>
-          <span className="sr-only">{label}</span>
-          <Prose text={text} />
-        </span>
-      </span>
-    ) : null
-  return (
-    <>
-      {line("＋", "text-new", "長所", pros)}
-      {line("−", "text-err", "短所", cons)}
-    </>
-  )
-}
-
-/**
- * 案を数で比べる表。行が案、列が項目(案が増えても行が増えるだけで、推す案が画面の外に出ない。案の長所・短所も行の名前の下に入り、案の情報が1か所にまとまる)。
- * 数は右揃え・桁区切り・等幅の数字で桁をそろえる(差の大きさは桁で読める)。良し悪しは数の太さだけで示す(良い向き better、既定は小さいほど良い。並んだら全部)。
- * 数の下に大きさの棒を置かない(小さいほど良い列では、いちばん長い棒がいちばん悪い値になり、棒の長さと良し悪しの向きが列ごとに逆に読める)。
- * 緑は文書全体で「新規」の意味なので使わない。良い向きは、既定と違う「多いほど良い」の列だけ見出しに書く
- * (全部の列に書くと、同じ言葉が並んで見出しの高さの半分を占める。月額・工数・遅延のように、比べる数の多くは少ないほど良い)
- */
-function OptionTable({ group, q, metrics }: { group: string; q: Question; metrics: Question["metrics"] }) {
-  const cols = metrics.map((m) => {
-    const nums = q.options.map((o) => o.values?.[m.name]).filter((v): v is number => v !== undefined)
-    // 向きを書かなければ小さいほど良い(コンポーネントの量と同じ。月額・工数・遅延など、比べる数の多くがそうなので)
-    const best = new Set(nums).size > 1 ? ((m.better ?? "lower") === "lower" ? Math.min(...nums) : Math.max(...nums)) : undefined
-    return { best }
-  })
-  return (
-    // 項目が多くて列に入らないときだけ横に送る(続きがあることは HScroll の送るボタンで示す)
-    <HScroll>
-      <table data-option-table className="w-full text-sm">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="pl-0">
-              <span className="sr-only">案</span>
-            </TableHead>
-            {metrics.map((m) => (
-              <TableHead key={m.name} data-metric-head={m.name} className="px-2 text-right align-bottom font-normal whitespace-normal [word-break:auto-phrase] last:pr-0">
-                <span className="block text-sm font-medium text-ink">{m.name}</span>
-                {m.unit && <span className="block text-fine">{m.unit}</span>}
-                {m.better === "higher" && <span className="block text-fine whitespace-nowrap">多いほど良い</span>}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {q.options.map((o, i) => (
-            <TableRow key={i} data-option-row={i + 1}>
-              {/* 案の列は 16rem を取り、残りを数の列で分ける(取らないと、入らない分を案の列が全部引き受けて、名前と長所・短所が文節ごとに折れる)。
-                入らなければ表ごと横に送る */}
-              <TableCell className="min-w-[16rem] pl-0 text-sm [word-break:auto-phrase]">
-                <Choice group={group} q={q} index={i}>
-                  <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
-                    <OptionNo n={i + 1} />
-                    <span className="grid justify-items-start gap-0.5">
-                      <OptionName>{o.title}</OptionName>
-                      <ProsCons pros={o.pros} cons={o.cons} />
-                    </span>
-                  </span>
-                </Choice>
-              </TableCell>
-              {metrics.map((m, k) => {
-                const v = o.values?.[m.name]
-                const best = v !== undefined && v === cols[k].best
-                return (
-                  <TableCell key={m.name} data-metric-cell={m.name} data-best={best ? "" : undefined} className="px-2 last:pr-0">
-                    {v === undefined ? (
-                      <span data-num className="block text-right text-faint">
-                        —
-                      </span>
-                    ) : (
-                      <span data-num className={cn("block text-right text-base whitespace-nowrap tabular-nums", best && "font-bold")}>
-                        {v.toLocaleString("ja-JP")}
-                      </span>
-                    )}
-                  </TableCell>
-                )
-              })}
-            </TableRow>
-          ))}
-        </TableBody>
-      </table>
-    </HScroll>
-  )
-}
-
 /** ストーリーの見出し(誰が・何をしたいか・なぜ)と受け入れ条件 */
 function StoryHead({ st }: { st: Story }) {
   return (
@@ -1063,13 +804,12 @@ function StoryFlow({ id, story }: { id: string; story?: StoryPlan }) {
 }
 
 /**
- * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。実装レビューは結果の一覧。
+ * 一覧(```devview <種類>)。その種類の要素を、文書に埋め込んだときと同じ詳しい部品で全部並べる。
  * ストーリーは手順図ごと出す(どのストーリーにも属さない手順図は単独で)
  */
-function ListBlock({ what, ids, stories, at }: { what: ListKind; ids: string[]; stories: Plan["stories"]; at: number }) {
+function ListBlock({ ids, stories, at }: { ids: string[]; stories: Plan["stories"]; at: number }) {
   const { model } = useSpecData()
   const shared = useMemo(() => sharedAccess(ids.flatMap((id) => model.spec.data.tables.filter((t) => t.name === id))), [ids, model.spec.data.tables])
-  if (what === "review") return <ReviewList />
   return (
     <div>
       {shared && (
@@ -1098,9 +838,9 @@ function ListPart({ what, plan }: { what: ListKind; plan: Plan }) {
   return (
     <>
       <DrawnChips ids={again} />
-      {(what === "review" || ids.length > 0) && (
+      {ids.length > 0 && (
         <Part name="list" label={LIST_KINDS[what]?.label ?? "一覧"} items={at < 0 ? [] : ids} className="text-sm leading-normal">
-          <ListBlock what={what} ids={ids} stories={stories} at={at} />
+          <ListBlock ids={ids} stories={stories} at={at} />
         </Part>
       )}
     </>

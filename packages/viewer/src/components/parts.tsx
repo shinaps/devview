@@ -10,7 +10,6 @@ import {
   type ComponentKind,
   type ComponentStatus,
   type Provider,
-  type ReviewStatusKind,
 } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
@@ -24,9 +23,6 @@ import {
   Bot,
   Box,
   ChartColumnBig,
-  CircleAlert,
-  CircleCheck,
-  CircleMinus,
   Cpu,
   Database,
   DatabaseZap,
@@ -79,7 +75,7 @@ import { cn, reveal, scrollBehavior } from "@/lib/utils"
 import { FONT, rem, textWidth, wideCap } from "../lib/measure"
 import { InSlide, StagedCtx } from "../lib/overlay"
 import { parseHunk, useHighlight, type Token } from "../lib/highlight"
-import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, REVIEW_LABEL, type Model } from "../lib/model"
+import { CHANGE_LABEL, codeKey, codeText, columnTable, KIND, type Model } from "../lib/model"
 import { useSpecData, useUI } from "../lib/store"
 import { JUMP_EVENT } from "../lib/doc"
 import { arrive, mark } from "../lib/land"
@@ -165,28 +161,6 @@ export function ImageFrame({ alt, onOpen, className, style, children }: { alt: s
       {children}
     </button>
   )
-}
-
-/**
- * 行のグリッド。先頭は ID の列(44px)、アイコンだけの行は 16px。
- * 本文が折り返しても ID と右端は1行目に揃える(上揃え)。狭い画面では右端の列を本文の下へ回す。
- * 一覧は図と同じ幅に広げるので、本文は読める長さ(80字)で折り返す。
- */
-const rowClass = cva("grid w-full min-h-12 items-start gap-3 px-4.5 py-3 text-left text-base", {
-  variants: {
-    lead: {
-      id: "grid-cols-[44px_minmax(0,1fr)_auto] max-md:grid-cols-[44px_minmax(0,1fr)]",
-      icon: "grid-cols-[16px_minmax(0,1fr)_auto] max-md:grid-cols-[16px_minmax(0,1fr)]",
-    },
-  },
-  defaultVariants: { lead: "id" },
-})
-
-type RowProps = { className?: string; children: ReactNode; "data-ref"?: string; "data-copy"?: string; "data-review-item"?: string } & VariantProps<typeof rowClass>
-
-/** リストの1行 */
-export function Row({ className, lead, ...props }: RowProps) {
-  return <div className={cn(rowClass({ lead }), className)} {...props} />
 }
 
 type Tone = "error" | "warn"
@@ -375,7 +349,7 @@ export function FieldTree<T extends Nested>({
 
 /**
  * 箇条書き(受け入れ条件・バケットの決まりなど)。先頭の印はただの点にする
- * (チェックの印を付けると、確かめた根拠がなくても「確認済み」と読めてしまう。確かめた結果は実装レビューの照合で出す)。
+ * (チェックの印を付けると、確かめた根拠がなくても「確認済み」と読めてしまう)。
  * 文の中の [[ID]] はチップにする
  */
 export function Checks({ items, className }: { items: string[]; className?: string }) {
@@ -517,77 +491,6 @@ export function StatusPill({ status, className }: { status: ComponentStatus; cla
       {STATUS_LABEL[status]}
     </Badge>
   )
-}
-
-/* ---------- 影響 ---------- */
-
-/** 影響の印の見出しの語。チップの中で ID の前に置く(稲妻などのアイコンでは影響の印と読めない) */
-export const IMPACT_WORD = "影響"
-
-/**
- * その要素(列は「テーブル名.列名」)に関わる影響の印。細部を読まなくても目に入るよう、要素の見出しや行に置く。
- * 縁と地はほかの参照のチップと同じ灰にする(赤・橙の縁は影響の大きさに見えるが、凡例がなく読み取れない。大きさは影響のカードで読む)
- */
-export function ImpactOf({ id, className }: { id: string; className?: string }) {
-  const { model } = useSpecData()
-  const { go } = useUI()
-  const xs = model.impactsFor(id)
-  if (!xs.length) return null
-  // 押すと文書の中の影響のカードへ移る。右クリックではコピーできる
-  return (
-    <span className={cn("inline-flex flex-none flex-wrap items-center gap-1", className)}>
-      {xs.map((x) => (
-        <button
-          type="button"
-          key={x.id}
-          data-copy={x.id}
-          data-impact-chip={x.id}
-          title={`${x.when} → ${x.then}`}
-          onClick={() => go(x.id)}
-          className="inline-flex h-5.5 cursor-pointer items-center gap-1 text-xs whitespace-nowrap text-muted-foreground underline-offset-4 hover:text-ink hover:underline"
-        >
-          {IMPACT_WORD}
-          <span className="font-mono text-ink">{x.id}</span>
-        </button>
-      ))}
-    </span>
-  )
-}
-
-/* ---------- 実装レビュー ---------- */
-
-const REVIEW_META: Record<ReviewStatusKind, { label: string; icon: LucideIcon; className: string }> = {
-  ok: { label: REVIEW_LABEL.ok, icon: CircleCheck, className: "text-new" },
-  diff: { label: REVIEW_LABEL.diff, icon: CircleAlert, className: "text-err" },
-  // 未実装は「欠けている」と形で読める印にする(点線の丸は読み込み中にも、ガントチャートの未着手にも見える)
-  missing: { label: REVIEW_LABEL.missing, icon: CircleMinus, className: "text-mod" },
-}
-
-/** 実装レビューの状態。アイコンと色で示し、label なしでは文字を出さない(行の中など狭い所用) */
-export function ReviewMark({ status, label, className }: { status: ReviewStatusKind; label?: boolean; className?: string }) {
-  const m = REVIEW_META[status]
-  const Icon = m.icon
-  return (
-    <span
-      data-review={status}
-      className={cn("inline-flex flex-none items-center gap-1 text-xs font-medium whitespace-nowrap", m.className, className)}
-      title={label ? undefined : m.label}
-    >
-      <Icon strokeWidth={2} aria-hidden={label ? "true" : undefined} aria-label={label ? undefined : m.label} />
-      {label && m.label}
-    </span>
-  )
-}
-
-/**
- * 要素IDから実装レビューの状態を引いて出す。レビューがなければ何も出さない。
- * onlyIssues は「設計どおり」を出さない(API・テーブルのカードの見出し。合っているのが普通で、全カードに出ると違うカードが埋もれる。
- * 合っている件数は文書の頭の照合の要約と実装レビューの一覧に出る)
- */
-export function ReviewOf({ id, label, onlyIssues, className }: { id: string; label?: boolean; onlyIssues?: boolean; className?: string }) {
-  const { model } = useSpecData()
-  const r = model.review.get(id)
-  return r && !(onlyIssues && r.status === "ok") ? <ReviewMark status={r.status} label={label} className={className} /> : null
 }
 
 /** コードの場所。右クリックでパスをコピーできる */
@@ -1017,7 +920,7 @@ function diffFor(c: CodeRef, codes: CodeRef[]): { code: CodeRef; fig: HTMLElemen
 }
 
 /**
- * 差分のない場所。本文の別の所(差分の囲み・注目点のカード)に、同じファイルのその行を含む差分があるときだけリンクにする。
+ * 差分のない場所。本文の別の所(差分の囲み)に、同じファイルのその行を含む差分があるときだけリンクにする。
  * 押すとその差分へ移って指した行を光らせ(行が描かれていなければ差分ごと)、指を置くと差分を吹き出しで見せる(参照のチップと同じ動き)。
  * 差分がなければ今までどおりの文字(押せそうに見えて何も起きない所を作らない)。行き先は描いた後の本文で決める(どの差分を本文に置いたかは文書の書き方で決まる)
  */
@@ -1722,52 +1625,14 @@ function MiniSection({ icon: Icon, label, children }: { icon: LucideIcon; label:
   )
 }
 
-/**
- * 実装レビューの照合の結果と根拠。ホバーの概要の下に出す(受け入れ条件そのものには印を付けず、確かめた結果はここで読む)
- */
-function ReviewNote({ id }: { id: string }) {
-  const { model } = useSpecData()
-  const r = model.review.get(id)
-  if (!r) return null
-  return (
-    <div data-review-note={r.status} className="mt-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-line pt-2 text-xs">
-      <ReviewMark status={r.status} label className="self-center" />
-      {r.note && (
-        <span className="min-w-0 text-muted-foreground">
-          <Prose text={r.note} />
-        </span>
-      )}
-    </div>
-  )
-}
-
-/** 要素の概要と、あれば実装レビューの照合。ホバーカードの中身 */
 export function RefSummary({ id }: { id: string }) {
-  return (
-    <>
-      <RefSummaryBody id={id} />
-      <ReviewNote id={id} />
-    </>
-  )
-}
-
-function RefSummaryBody({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
   const idLine = <div className="mb-1 font-mono text-fine text-faint">{id}</div>
   const title = (t: ReactNode) => <div className="text-sm font-semibold">{t}</div>
   const body = (t?: string) => t && <p className="mt-1.5 text-xs text-muted-foreground">{t}</p>
   if (!ref) {
-    // 要素ではないが、チップで指せるもの: レビューの注目点(R-n)と列(テーブル名.列名)
-    const focus = model.spec.review?.focus.find((f) => f.id === id)
-    if (focus)
-      return (
-        <>
-          {idLine}
-          {title(focus.title)}
-          {body(focus.ask ?? focus.why)}
-        </>
-      )
+    // 要素ではないが、チップで指せるもの: 列(テーブル名.列名)
     const table = columnTable(model, id)
     const t = table ? model.tables.get(table) : undefined
     const c = t && "columns" in t ? t.columns.find((x) => x.name === id.slice(table!.length + 1)) : undefined
@@ -1912,33 +1777,6 @@ function RefSummaryBody({ id }: { id: string }) {
               <MiniFields fields={t.columns.map(({ fields: _, ...c }) => c)} />
             </div>
           )}
-        </>
-      )
-    }
-    case "decision": {
-      const d = model.decisions.get(id)!
-      return (
-        <>
-          {idLine}
-          {title(d.title)}
-          {body(d.why)}
-        </>
-      )
-    }
-    case "question":
-      return (
-        <>
-          {idLine}
-          {title(model.questions.get(id)!.text)}
-        </>
-      )
-    case "impact": {
-      const x = model.impacts.get(id)!
-      return (
-        <>
-          {idLine}
-          {title(x.when)}
-          {body(x.then)}
         </>
       )
     }

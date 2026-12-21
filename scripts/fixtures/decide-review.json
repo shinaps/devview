@@ -49,29 +49,5 @@
         ]
       }
     ]
-  },
-  "questions": [
-    {
-      "id": "Q-1",
-      "target": "members",
-      "text": "既存の管理者を owner と admin のどちらに移すか。",
-      "options": [
-        { "title": "admin に移す", "pros": "今の権限と同じ範囲のまま", "cons": "テナントごとに owner を後で決める手間が要る" },
-        { "title": "owner に移す", "pros": "移行の直後から請求の操作ができる", "cons": "権限が今より広がる" }
-      ],
-      "recommend": 1,
-      "reason": "権限を広げる変更は、利用者の同意なしに入れないため。",
-      "owner": "PM",
-      "due": "2026-12-20"
-    }
-  ],
-  "review": {
-    "updated": "2026-12-10",
-    "source": "feature/member-role",
-    "items": [
-      { "target": "members", "status": "ok" },
-      { "target": "E-1", "status": "diff", "note": "role の値を検証せず、そのまま保存している。", "code": [{ "path": "src/routes/members.ts", "line": 14 }] },
-      { "target": "tenants", "status": "missing", "note": "owner がいないテナントを見つける処理が残っている。", "code": [{ "path": "src/routes/members.ts", "line": 80 }] }
-    ]
   }
 }

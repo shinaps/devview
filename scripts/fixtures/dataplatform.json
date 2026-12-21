@@ -37,8 +37,5 @@
   "stories": [],
   "flows": [],
   "endpoints": [],
-  "data": { "tables": [], "buckets": [] },
-  "decisions": [],
-  "questions": [],
-  "assumptions": []
+  "data": { "tables": [], "buckets": [] }
 }

@@ -68,7 +68,7 @@ export function inlineFlowSchemaChecks(root, failures) {
   const bad = [
     [
       "データの ID と重なる手順図の ID",
-      errs({ decisions: [{ id: "F-1", title: "決め", why: "理由" }] }, fence({ flows: [flow("F-1")] })),
+      errs({ stories: [{ id: "F-1", who: "利用者", want: "確認" }] }, fence({ flows: [flow("F-1")] })),
       "データ(<id>.json)の ID と重なっています",
     ],
     ["2つの囲みで同じ手順図の ID", errs({}, `${fence({ flows: [flow("F-1")] })}\n\n${fence({ flows: [flow("F-1")] })}`), "囲みの手順図と重なっています"],

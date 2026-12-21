@@ -45,7 +45,5 @@
       "response": { "noBody": true, "status": "200" },
       "errors": [{ "status": "503", "code": "UNAVAILABLE", "desc": "DB につながらない" }]
     }
-  ],
-  "questions": [{ "id": "Q-1", "text": "金額の上限を設けるかを決めてください" }],
-  "assumptions": ["Node 22・pnpm 9 が要る", "DB の接続先は既存の環境変数を使う"]
+  ]
 }

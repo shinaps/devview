@@ -81,7 +81,7 @@ const docId = () => {
 /**
  * 写せる部品(図。部品の包みが data-figure-part を付ける。lib/docPlan の FIGURES)を、文書の上から順に。名前は図の題: 1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は
  * 画像の題と同じ前の見出し(部品の名前を並べると長いファイル名になる)。なければ要素の ID、部品の種類。
- * スライド・比較一覧の項目の中の図は、項目の名前(item)を後ろに付ける(項目ごとに同じ見出しの図が並ぶので)
+ * スライドの項目の中の図は、項目の名前(item)を後ろに付ける(項目ごとに同じ見出しの図が並ぶので)
  */
 export function captureParts(): PartInfo[] {
   const doc = docId()
@@ -780,7 +780,7 @@ export const inFrame = () => {
 }
 
 /**
- * スライド・比較一覧の項目を番号で選ぶ。縦に並ぶ見本はすべて描画済みなので除く。
+ * スライドの項目を番号で選ぶ。縦に並ぶ見本はすべて描画済みなので除く。
  * devview image は、これを順に選んで、選ばれていない項目の中の図も集める
  */
 const topSelects = () => [...document.querySelectorAll<HTMLElement>("main article [data-select-count]")].filter((e) => !e.parentElement?.closest("[data-select-count]"))

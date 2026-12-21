@@ -10,7 +10,6 @@ import {
   type ComponentKind,
   type ComponentStatus,
   type Provider,
-  type ReviewStatusKind,
   type Spec,
   stepNumber,
   zonesOf,
@@ -35,21 +34,20 @@ import {
 import "@xyflow/react/dist/style.css"
 import { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk-api"
 import { elkLayout } from "../lib/elk"
-import { IterationCw, SquareArrowDownRight, Zap } from "lucide-react"
+import { IterationCw, SquareArrowDownRight } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land, mark } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, RefContent, ReviewMark, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
+import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, RefContent, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { LayoutProgress, Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, largest, placeAxis, readCost, seenMid, wideEnough, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
-import { drillTo, goImpactAt, goTo, useChanged, useSpecData } from "../lib/store"
+import { drillTo, goTo, useChanged, useSpecData } from "../lib/store"
 import { usedIn } from "../lib/refIndex"
-import { REVIEW_LABEL } from "../lib/model"
 import { AttachMark, PeekTrigger, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { foldHubs, type HubLink } from "../lib/hubs"
@@ -151,17 +149,9 @@ function wrapLines(text: string, size: number, weight: number, avail: number): s
   return lines
 }
 
-/**
- * 箱に出す影響の ID の並び。区切りの印をはさむ(「I-1I-3」のように続けて読めないように)。
- * 測る(marksWidth)のと描く(CompNode)のとで同じ文字にする(違うと箱の幅と描いた幅がずれる)
- */
-const impactText = (impacts: string[]) => impacts.join(" · ")
-
-/** コンポーネントの箱の右の印の幅。影響(⚡ と影響の ID)・レビューの印・降りる印。描画(CompNode)の並び(間は gap-1.5)と同じ大きさで測る */
-function marksWidth(impacts: string[], review: boolean, drill = false): number {
-  const items = [impacts.length ? rem(1) + rem(0.25) + textWidth(impactText(impacts), FONT.sm, 600) : 0, review ? rem(1.25) : 0, drill ? rem(1.25) : 0].filter((w) => w > 0)
-  if (!items.length) return 0
-  return rem(0.75) + items.reduce((a, b) => a + b, 0) + (items.length - 1) * rem(0.375)
+/** 「降りる」ボタンと隣のラベルとの間隔を箱の幅に含める。 */
+function marksWidth(drill = false) {
+  return drill ? rem(2) : 0
 }
 
 /**
@@ -178,7 +168,6 @@ type CompBox = {
   pad: [number, number]
   name: string[]
   tech: string[]
-  impacts: string[]
   replaced: string[]
   loops: LoopLines[]
   metric?: MetricLines
@@ -317,8 +306,6 @@ const techText = (m: { quiet: boolean }, c: { tech?: string; change?: ChangeKind
  */
 function compSize(
   c: Spec["components"][number] & { drill?: boolean },
-  impacts: string[],
-  review: boolean,
   loops: Loop[] = [],
   tags = 0,
   replacedBy?: string,
@@ -327,7 +314,7 @@ function compSize(
 ): CompBox {
   const met = c.metric && metricText(c.metric)
   // 枠線・左右の余白・アイコンと間・右の印(影響・レビュー・降りる)の分
-  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(impacts, review, c.drill)
+  const chrome = 2 + rem(1.5) + rem(2) + rem(0.75) + marksWidth(c.drill)
   const nameW = textWidth(c.name, FONT.sm, 600)
   const techW = c.tech ? textWidth(c.tech, FONT.sm, 400) : 0
   const loopText = loops.map(loopLine)
@@ -381,7 +368,7 @@ function compSize(
   // 箱の高さは中身に要る分だけにする(下限を決めて伸ばすと、1行の名前の箱の上下が空いて見えた)
   const row = Math.max(ICON, (name.length + tech.length) * LINE + repH + metH)
   const h = pad[0] + pad[1] + row + loopH + attachH + rowsHeight(hubs.out) + rowsHeight(hubs.into)
-  return { w, h: Math.ceil(h), pad, name, tech, impacts, replaced, loops: loopLines, metric, attach, hubs }
+  return { w, h: Math.ceil(h), pad, name, tech, replaced, loops: loopLines, metric, attach, hubs }
 }
 /**
  * 図の中の文字の1行の高さ(text-sm の --text-sm--line-height)。図の中の読む文字は、箱の名前も線のラベルも text-sm(1rem)の1つの大きさにする。
@@ -424,11 +411,9 @@ type CompData = {
   change?: ChangeKind
   pill?: ChangeKind
   status?: ComponentStatus
-  review?: ReviewStatusKind
   desc?: string
   state: "rel" | "dim" | "idle"
   flash: boolean
-  impacts: string[]
   nameLines: string[]
   techLines: string[]
   loops?: LoopLines[]
@@ -1902,10 +1887,6 @@ function spokeLayout(spec: Spec, sizes: Sizes): Laid | undefined {
 }
 
 /**
- * fold: ハブへまとめた線の札を箱に出すか。手順図(線をまとめない)では出さない(線と札が二重になる)。
- * 実装レビューの照合の印も、構成図(fold)だけに出す。手順図では手順を読むのに使わず、ガントの「済み」と同じ緑のチェックに読める
- */
-/**
  * 配置の結果を、同じ中身(描く箱・線・大きさを決めるデータ)と同じ手順・並び(key)なら使い回す。添付の図のモーダルや縮図の吹き出しは開くたびに図を描き直し、
  * ページを移るとそのページの中身(spec の別のもの)で描き直すが、ELK の配置は重く、そのたびに待たされる(中身が同じなら結果も同じ)。
  * そのため spec のものではなく中身から鍵を作る。ページごとに違うのは文書(doc・pages)だけなので、それを除いた spec を鍵にする
@@ -1950,7 +1931,6 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   // ラベルの幅を実際のフォントで測るため、フォントの読み込みを待つ
   await document.fonts?.ready
   // 横に流す配置と縦に流す配置の両方を作っておき、枠の幅に合わせて大きく見えるほうを使う
-  const impacts = (id: string) => spec.impacts.filter((x) => x.targets.includes(id)).map((x) => x.id)
   const nameOf = (id?: string) => (id ? spec.components.find((x) => x.id === id)?.name : undefined)
   const attached = (c: Spec["components"][number]) => attachIds(c).map((id) => ({ id, title: viewTitle(spec.views ?? [], id) }))
   // ハブへまとめた線の札(foldHubs はまとめた後のデータからも同じものを返す)
@@ -1971,8 +1951,6 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
       const pill = changePill(marks, c)
       const box = compSize(
         { ...c, tech: techText(marks, c) ?? "", drill: drills.has(c.id) },
-        impacts(c.id),
-        fold && !!reviewMark(c, spec.review?.items.find((x) => x.target === c.id)?.status),
         loops.get(c.id),
         tagCount(spec, c, pill),
         c.change === "removed" ? nameOf(c.replacedBy) : undefined,
@@ -2001,12 +1979,6 @@ async function layout(spec: Spec, loops: Loops, plan: Plan, fold = true) {
   return { spec, loops, sizes, marks, RIGHT: r, DOWN: d, COLS: cols ?? d, plain: { RIGHT: right!, DOWN: down!, COLS: cols ?? down! } } satisfies Record<Lay, Laid> &
     Record<string, unknown>
 }
-
-/**
- * コンポーネントの箱に出すレビューの印。削除するコンポーネントの「未実装」は出さない: 削除で未実装は「まだ消していない」のか「作っていない」のかが重なり、
- * 初見で意味が取れないため(check が注意する)。配置(箱の幅)と描画の両方がこれで決める
- */
-const reviewMark = (c: Spec["components"][number], status?: ReviewStatusKind) => (status === "ok" || (c.change === "removed" && status === "missing") ? undefined : status)
 
 /* ---------- ノードと線 ---------- */
 
@@ -2102,24 +2074,9 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {data.replacedBy && data.replacedLines?.length ? <ReplacedRow to={data.replacedBy} lines={data.replacedLines} /> : null}
         </span>
         {/* 右の印の列は、印があるときだけ置く(空でも行の間 gap-3 を取り、測った幅(marksWidth は印がなければ 0)より名前の列が狭くなる) */}
-        {(data.impacts.length > 0 || data.review || data.drill) && (
+        {data.drill && (
           <span className={cn("ml-auto flex flex-none items-center gap-1.5", dimHide(data))}>
-            {/* 影響があるコンポーネントは、図の上でも目に入るようにする。どの影響かを指を置かずに読めるよう、ID を横に出す */}
-            {data.impacts.length > 0 && (
-              // 押すとその影響のカードへ移るので、キーボードでも選べるボタンにする(名前で行き先を読み上げる)
-              <button
-                type="button"
-                data-impacts
-                aria-label={`影響 ${data.impacts.join("・")} へ移る`}
-                onClick={goImpactAt}
-                className="nodrag nopan pointer-events-auto flex cursor-pointer items-center gap-1 rounded-sm text-sm font-semibold whitespace-nowrap text-mod outline-none hover:underline focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-              >
-                <Zap strokeWidth={2.25} className="size-4 flex-none" aria-hidden="true" />
-                {impactText(data.impacts)}
-              </button>
-            )}
-            {data.review && <ReviewMark status={data.review} />}
-            {/* 子を畳んだ親の箱の「降りる」印。押すとその親の中身の図(```devview <親>)を置いた所へ移る。影響の札と同じく縮図でも押せる */}
+            {/* 子を畳んだ親の箱の「降りる」印。押すとその親の中身の図(```devview <親>)を置いた所へ移る。縮図でも押せる */}
             {data.drill && (
               <button
                 type="button"
@@ -3397,10 +3354,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           change: changeBorder(all.marks, c),
           pill: box?.pill,
           status: c.status,
-          review: route ? undefined : reviewMark(c, model.review.get(c.id)?.status),
           state,
           flash: changed.has(c.id),
-          impacts: box?.impacts ?? [],
           nameLines: box?.name ?? [c.name],
           techLines: box?.tech ?? [techText(all.marks, c) ?? ""],
           loops: box?.loops.length ? box.loops : undefined,
@@ -3591,15 +3546,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const controls = <Controls onFit={() => ((zoomed.current = true), fit(200))} onZoom={() => ((moved.current = true), (zoomed.current = true), clearTimeout(settle.current))} />
   // 本文では、図を等倍で描いて縮図の枠(Thumb)で縮める。拡大縮小・移動はせず、押すと大きく見る画面で開く
   const thumb = overlay === null
-  const legend = all && laid && (
-    <Legend
-      spec={all.spec}
-      back={edges.some((e) => e.data?.back)}
-      plain={all.marks.plain}
-      reviews={[...new Set(nodes.flatMap((n) => (n.type === "comp" && (n.data as CompData).review ? [(n.data as CompData).review!] : [])))]}
-      inline={thumb}
-    />
-  )
+  const legend = all && laid && <Legend spec={all.spec} back={edges.some((e) => e.data?.back)} plain={all.marks.plain} inline={thumb} />
   const canvas = (
     <div
       ref={wrap}
@@ -3728,12 +3675,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
 /**
  * 凡例。図の中の文字では読めない印だけを、この図で使っているものだけ並べる。なければ出さない。
  * 新規・変更・削除・障害・劣化は箱の中のピル・札の文字で読めるので並べない(同じことの繰り返しになる)。
- * 並べるのは、ピルを付けずに縁の色だけにした区分(plain。changeMarks)、線の形(非同期の破線・削除する線の点線・戻り)、実装レビューの印(設計と違う・未実装)。
+ * 並べるのは、ピルを付けずに縁の色だけにした区分(plain。changeMarks)、線の形(非同期の破線・削除する線の点線・戻り)。
  * 大きく見る画面では枠の下の端の帯(枠の下に足した高さ FRAME_EXTRA)に1行で置き、位置は動かさない。図を動かして帯の下を通っても読めるよう、帯には地を敷く。
  * 本文の縮図では、縮める層の外(枠の下の行。Thumb の foot)に等倍で置く(図と一緒に縮むと文字が 5px ほどになり読めない)。
  * 箱の枠は付けない(図の枠の中の枠になる)。文字はどれも同じ灰にし、色は見本だけに付ける
  */
-function Legend({ spec, back, plain, reviews, inline = false }: { spec: Spec; back: boolean; plain?: ChangeKind; reviews: ReviewStatusKind[]; inline?: boolean }) {
+function Legend({ spec, back, plain, inline = false }: { spec: Spec; back: boolean; plain?: ChangeKind; inline?: boolean }) {
   // 線の種類も、この図で使っているものだけ出す(破線が非同期だと図から読めず、本文で説明するしかなかったため)
   const ids = new Set(spec.components.map((c) => c.id))
   const drawn = spec.connections.filter((k) => ids.has(k.from) && ids.has(k.to))
@@ -3742,8 +3689,7 @@ function Legend({ spec, back, plain, reviews, inline = false }: { spec: Spec; ba
     ...(drawn.some((k) => k.change === "removed") ? [{ key: "line-removed", label: "削除する線", dash: REMOVED_DASH, color: "var(--color-err)" }] : []),
     ...(back ? [{ key: "line-back", label: "戻り", dash: undefined, color: "var(--color-edge)", open: true }] : []),
   ]
-  const marks = (["diff", "missing"] as const).filter((k) => reviews.includes(k))
-  if (!plain && !lines.length && !marks.length) return null
+  if (!plain && !lines.length) return null
   return (
     <div
       data-legend={inline ? "foot" : "bl"}
@@ -3758,13 +3704,6 @@ function Legend({ spec, back, plain, reviews, inline = false }: { spec: Spec; ba
             {CHANGE_LABEL[plain]}
           </span>
         )}
-        {/* 実装レビューの印(箱の中の丸)も、図で使っている状態だけ並べる(印の意味が、指を置いたときの title でしか読めなかったため) */}
-        {marks.map((k) => (
-          <span key={`review-${k}`} data-legend-item={`review-${k}`} className="flex items-center gap-1.5">
-            <ReviewMark status={k} className="text-sm [&_svg]:size-4" />
-            {REVIEW_LABEL[k]}
-          </span>
-        ))}
         {lines.map((l) => (
           <span key={l.key} data-legend-item={l.key} className="flex items-center gap-1.5">
             {/* 線と同じ太さ・破線・矢じりの見本 */}

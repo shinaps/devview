@@ -28,7 +28,7 @@ import { linkIcon } from "../lib/linkIcons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { samePageTarget } from "./LinkPeek"
 import { PeekTrigger } from "./ViewModal"
-import { inlineChipClass, inlineIdOnly, RefChip, RefHover, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
+import { inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -55,14 +55,14 @@ function Paras({ lines, o }: { lines: string[]; o: InlineOpts }) {
   return <>{blocks(paras, o)}</>
 }
 
-/** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(D-1・I-4 のような「英大文字-数字」の形だけ。コンポーネントの ID の api・db などは普通の語と区別できない) */
+/** 文書の中の要素の ID のうち、データの文から自動でチップにするもの(E-1・F-4 のような「英大文字-数字」の形だけ。コンポーネントの ID の api・db などは普通の語と区別できない) */
 const BARE_ID = /^[A-Z]+-\d+$/
 
 /**
  * データ(json)に書いた文(判断の理由・案の長所と短所・説明など)。文書の地の文と同じ行の中の書き方に加え、
  * [[ ]] で囲まずに書いた要素の ID も、その文書に実在すればチップにする(エージェントは ID をそのまま書くことが多く、
- * [[I-4]] と書いた所だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
- * 文書の地の文(注記の中・表のセルも)も同じに扱う: 注記に「(Q-1)」と書いた ID が押せず、カードの説明の Q-1 は押せる、という食い違いをなくすため。
+ * [[F-4]] と書いた所だけがチップになると、同じ ID が所によって押せたり押せなかったりする)。
+ * 文書の地の文(注記の中・表のセルも)も同じに扱う: 注記に「(E-1)」と書いた ID が押せず、カードの説明の E-1 は押せる、という食い違いをなくすため。
  * 対象は「英大文字-数字」の形で、その文書に実在する ID だけ(コンポーネントの ID の api・db などは普通の語と区別できないので、[[ ]] で書く)
  */
 export function Prose({ text }: { text: string }) {
@@ -71,7 +71,7 @@ export function Prose({ text }: { text: string }) {
 
 function useBareIds() {
   const { model } = useSpecData()
-  return useMemo(() => new Set([...model.refs.keys(), ...(model.spec.review?.focus.map((f) => f.id) ?? [])].filter((id) => BARE_ID.test(id))), [model])
+  return useMemo(() => new Set([...model.refs.keys()].filter((id) => BARE_ID.test(id))), [model])
 }
 
 // cell: 表のセルの中(識別子とコードを語の途中で折らない)
@@ -159,7 +159,6 @@ const H_CLASS = [
 
 /**
  * 文書の見出し(# 〜 ######)。目次の項目に対応する見出しには data-heading を付ける(目次はその並びで送り先を決める)。
- * ビューアが自動で足す節(冒頭の未決事項・終わりの前提)の見出しもこれで描き、書き手の見出しと同じ見た目にする
  */
 export function Heading({
   level,
@@ -257,7 +256,7 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
           while (body.length && !body[0].trim()) body.shift()
           if (body.length && same(body[0])) body.shift()
           if (alert[1].toUpperCase() === "IMPORTANT") {
-            // 見出しなしの IMPORTANT は「決めてほしいこと」。未決事項の ID・レビューの注目点と同じく、オレンジの字だけで示す(塗り・枠・アイコンを重ねない)。
+            // 見出しなしの IMPORTANT は「決めてほしいこと」。オレンジの字だけで示す(塗り・枠・アイコンを重ねない)。
             // 中身が1段落なら字に続けて書き、箇条書きなどがあれば字の下に並べる
             if (!alert[2].trim()) {
               const parts = parse(body)
@@ -371,7 +370,7 @@ function inline(text: string, opts: InlineOpts = {}): ReactNode {
     else if (ref) {
       // チップの直後の閉じ括弧・句読点と、直前の開き括弧とその前の1文字は、チップと一緒に改行する
       //(チップは1つの箱なので前後で行が切れ、「)」や「、」が次の行の頭に、「(」が前の行の終わりに残る。
-      // 開き括弧の前でも切れると、表の狭いセルで「(Q-3)」だけが前の語から離れて次の行に落ちる)
+      // 開き括弧の前でも切れると、表の狭いセルで「(E-3)」だけが前の語から離れて次の行に落ちる)
       const tail = CLOSE.exec(text.slice(m.index + all.length))?.[0] ?? ""
       const before = out.at(-1)
       const open = (typeof before === "string" && OPEN.exec(before)?.[0]) || ""
@@ -655,23 +654,12 @@ function CellCode({ code, tight }: { code: string; tight?: boolean }) {
 
 /**
  * 文の中のチップ。要素なら、部品と同じ行き先のチップ(ホバーで概要、押すと文書の中のその要素へ移る)を、行の高さに収まる細い札で出す。
- * レビューの注目点(R-n)は要素ではなく文書の中のカードだが、ほかのチップと同じく go でそのカードへ移る(上端の近くに置いて光らせ、履歴を積む)
  */
 function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
-  const { model } = useSpecData()
-  const { go } = useUI()
-  const focus = model.spec.review?.focus.find((f) => f.id === id)
-  if (!focus)
-    return (
-      <span data-inline-ref className="inline">
-        <RefChip id={id} inline wrap={cell} />
-      </span>
-    )
   return (
-    // 注目点のチップも、ほかのチップと同じくホバーで題と理由を出す(ブラウザの title の小札は待ちが長く、題しか出せない)
-    <RefHover id={id} render={<button type="button" data-inline-ref className={inlineChipClass} aria-label={`${id} ${focus.title}`} onClick={() => go(id)} />}>
-      {id}
-    </RefHover>
+    <span data-inline-ref className="inline">
+      <RefChip id={id} inline wrap={cell} />
+    </span>
   )
 }
 

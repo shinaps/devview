@@ -12,7 +12,7 @@ import { linkHosts, linkIcons } from "./link-icons.js"
 import { unpublishable, type Loaded } from "./documents.js"
 import { REPO, VIEWER_DIST, NOT_BUILT } from "./viewer.js"
 
-/* ---------- 実装レビューのコード ---------- */
+/* ---------- 文書のコード ---------- */
 
 /** コピーした文に添える相対パスの起点。Git の外なら文書のフォルダを使う。 */
 function repoRoot(dir: string) {
@@ -25,7 +25,7 @@ function repoRoot(dir: string) {
   return root
 }
 
-/** 実装レビューと文書が指すファイルのパスと、文書のコードの囲みの言語。色付けする言語を決めるのに使う */
+/** 文書が指すファイルのパスと、文書のコードの囲みの言語。色付けする言語を決めるのに使う */
 const codePaths = (spec: Spec) =>
   new Set([
     ...(spec.endpoints.some(

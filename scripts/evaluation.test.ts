@@ -1,5 +1,6 @@
+import { checkPart } from "../evals/parts.ts"
 import { evidenceText } from "../evals/facts.ts"
-import { Spec } from "../packages/schema/src/index.ts"
+import { Spec, parseDoc } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -49,30 +50,23 @@ test("採点で初稿の欠落や壊れたデータを見落とさず、他の�
   }
 })
 
-test("本文と同じく、配置した部品だけを事実照合の候補に含める", () => {
+test("本文と続きのページを事実照合の候補に含める", () => {
   const spec = Spec.parse({
     feature: { id: "x", title: "確認", summary: "停止の告知" },
-    questions: [{ id: "Q-1", text: "期限", metrics: [{ name: "日数", unit: "日" }, { name: "未入力" }], options: [{ title: "案", values: { 日数: 0 } }] }],
-    doc: "参照だけ [[I-1]]",
-    impacts: [{ id: "I-1", when: "停止", then: "復旧できない" }],
-    review: {
-      focus: [{ id: "R-1", title: "上限", aspect: "reliability", ask: "redeem で同時に更新すると上限を超える。" }],
-      items: [
-        { target: "I-1", status: "diff", note: "期限が違う" },
-        { target: "unused", status: "ok", code: [{ path: "hidden.ts" }] },
-      ],
-    },
-    pages: [{ id: "next", title: "照合", doc: "```devview review\n```" }],
+    doc: "期限が違う",
+    pages: [{ id: "next", title: "照合", doc: "復旧できない" }],
   })
-  const initial = evidenceText(spec)
-  expect(initial).toContain("期限が違う")
-  expect(initial).toContain("停止の告知")
-  expect(initial).not.toContain("hidden.ts")
-  expect(initial).not.toContain("復旧できない")
-  expect(initial).not.toContain("redeem")
-  const shown = evidenceText({ ...spec, doc: "```devview R-1 Q-1\n```\n```devview impacts\n```" })
-  expect(shown).toContain("復旧できない")
-  expect(shown).toContain("redeem")
-  expect(shown).toContain("日数 0日")
-  expect(shown).not.toContain("未入力")
+  expect(evidenceText(spec)).toContain("期限が違う")
+  expect(evidenceText(spec)).toContain("復旧できない")
+})
+
+test("比較表の回答条件を逆にした初稿を見逃さない", () => {
+  const check = (yes: string, no: string, field = "人数") => {
+    const doc = `| 試食 | ${field} |\n|---|---|\n| 希望する | ${yes} |\n| 希望しない | ${no} |`
+    return checkPart("parts-04", parseDoc(doc), doc)
+  }
+  expect(check("必須", "不要")).toBeUndefined()
+  expect(check("入力は任意", "不要")).toBeDefined()
+  expect(check("メールアドレス必須", "不要", "回答項目")).toBeDefined()
+  expect(check("不要", "必須")).toBeDefined()
 })

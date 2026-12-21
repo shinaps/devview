@@ -34,9 +34,8 @@ const commands: [name: string, purpose: string, usage: string][] = [
   [
     "serve",
     "文書をローカルでプレビュー",
-    `${cli} serve [dir|file] [--port n] [--no-link-icons] [--hear]
+    `${cli} serve [dir|file] [--port n] [--no-link-icons]
 
---hear は利用者が送信した回答をローカルの標準出力にJSONで出します。出力の共有・保存に注意してください。
 
 既定では .devview の文書を http://127.0.0.1:4173/ で表示します。
 ファイルを指定するとその文書だけを開きます。--port 0 で空きポートを選べます。
@@ -50,7 +49,7 @@ ${links}`,
 
 同名の JSON に layout を書くと、ページにナビゲーション、カード、タブ、見本一覧を追加できます。
 
---pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。deck・directory は本文直下に置いてください。操作デモは各状態の画像を用意してください。
+--pr は Chrome で1ページを描画し、PR向けに本文・表・図・画像比較・タブを保存します。deck は本文直下に置いてください。操作デモは各状態の画像を用意してください。
 
 文書とデータを埋め込みます。複数の文書は同じ HTML で切り替えられます。
 

@@ -13,13 +13,9 @@ import {
   type DocPage,
   type CodeRef,
   type Component,
-  type Decision,
   type ElementKind,
   type Endpoint,
   type Flow,
-  type Impact,
-  type Question,
-  type ReviewItem,
   type Spec,
   type Story,
   type Table,
@@ -45,9 +41,6 @@ export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
   endpoint: { label: "API" },
   table: { label: "テーブル" },
   bucket: { label: "バケット" },
-  decision: { label: "判断", titled: true },
-  impact: { label: "影響", titled: true },
-  question: { label: "未決事項", titled: true },
   model: { label: "クラス図", titled: true },
   view: { label: "段階の図", titled: true },
 }
@@ -68,15 +61,10 @@ export interface Model {
   endpoints: Map<string, Endpoint>
   /** テーブルとバケット(名前で引く) */
   tables: Map<string, Table | Bucket>
-  decisions: Map<string, Decision>
-  impacts: Map<string, Impact>
-  /** 要素ID(テーブルの列は「テーブル名.列名」)に関わる影響。テーブルには、その列に関わる影響も含める */
-  impactsFor: (id: string) => Impact[]
   /** 「テーブル名.列名」→ テーブル名(影響の対象は列も指せる。テーブル名にドットがあっても引けるよう、文字列を分けずに引く) */
   columns: Map<string, string>
   /** 文書の状態遷移図に結んだ列(「テーブル名.列名」。column: の行)。列から状態遷移図へ札で移るのに使う */
   stateColumns: Set<string>
-  questions: Map<string, Question>
   zones: Map<string, Spec["zones"][number]>
   /** IDから元の要素(更新の差分検出・置き換え先の参照用) */
   raw: Map<string, { replacedBy?: string }>
@@ -84,10 +72,7 @@ export interface Model {
   flowsOf: (storyId: string) => Flow[]
   /** ある要素を参照している要素のID */
   backlinks: Map<string, Set<string>>
-  questionsFor: (id: string) => Spec["questions"]
-  /** 実装レビューの結果(対象の要素IDで引く)。レビュー前は空 */
-  review: Map<string, ReviewItem>
-  /** 実装レビューが指すコードの場所(codeKey で引く)。右クリックのコピーで使う */
+  /** 差分が指すコードの場所(codeKey で引く)。右クリックのコピーで使う */
   code: Map<string, CodeRef>
   /** 文書のファイル(リポジトリのルートからの相対パス)。コピーする文で、どの文書の話かを示す */
   file?: string
@@ -121,26 +106,6 @@ export const codeKey = (c: CodeRef) => `${CODE_PREFIX}${codeText(c)}`
 export const columnTable = (m: Pick<Model, "refs" | "columns">, id: string): string | undefined => (m.refs.has(id) ? undefined : m.columns.get(id))
 
 // 復旧できない場合は本文を読む前に分かるよう見出しに残す。費用の増減では警告しない。
-export const recoveryWarning = (x: Impact) => (x.reversible === "no" ? "元に戻せない" : x.reversible === "partial" ? "一部しか戻せない" : undefined)
-
-export function impactRows(x: Impact) {
-  const canRestore = x.reversible === "yes"
-  const rows = [
-    ["範囲", x.scope],
-    ["費用・負荷", x.cost],
-    [canRestore && x.reversibleWhy ? "元に戻せる" : "復旧", x.reversibleWhy || (canRestore ? "元に戻せる" : "")],
-  ]
-  return rows.filter(([, text]) => text)
-}
-
-// 費用欄は自由記述。「増えない」などの語から増減を推測せず、検索結果にもコピーにも原文を使う。
-export function impactLines(x: Impact) {
-  const warning = recoveryWarning(x)
-  const lines = impactRows(x).map(([label, text]) => `${label}: ${text}`)
-  if (warning) lines.unshift(warning)
-  return lines
-}
-
 const add = (m: Map<string, Set<string>>, k: string, v: string) => {
   if (!m.has(k)) m.set(k, new Set())
   m.get(k)!.add(v)
@@ -169,32 +134,18 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
   for (const e of all) {
     const x = e.item as Record<string, string>
     const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
-    // 影響のチップには、きっかけ(when)ではなく起きること(then)を出す。「I-1 写真が1枚上がるたび」では何が起きるのか読めない
-    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, decision: x.title, impact: x.then, question: x.text, view: x.title, model: x.title }[
-      e.kind as string
-    ]
+    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, view: x.title, model: x.title }[e.kind as string]
     refs.set(e.id, { id: e.id, kind: e.kind, label, title })
   }
   const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))
 
   const backlinks = new Map<string, Set<string>>()
   for (const s of spec.stories) [...s.refs, ...flowsOfStory.get(s.id)!.map((f) => f.id)].forEach((r) => add(backlinks, r, s.id))
-  for (const d of spec.decisions) d.targets.forEach((t) => add(backlinks, t, d.id))
   const columns = new Map<string, string>(spec.data.tables.flatMap((t) => t.columns.map((c) => [`${t.name}.${c.name}`, t.name] as const)))
-  const impactsBy = new Map<string, Set<Impact>>()
-  for (const x of spec.impacts)
-    for (const t of x.targets) {
-      // 列を指す影響は、テーブルにも出す(テーブルを見たときに見落とさないため)
-      const table = columnTable({ refs, columns }, t)
-      for (const k of table ? [t, table] : [t]) impactsBy.set(k, (impactsBy.get(k) ?? new Set()).add(x))
-    }
   for (const f of spec.flows) f.participants.forEach((p) => add(backlinks, p, f.id))
   for (const e of spec.endpoints) add(backlinks, e.component, e.id)
   for (const t of spec.data.tables) [t.store, ...t.accessedBy].forEach((a) => add(backlinks, a, t.name))
   for (const b of spec.data.buckets) add(backlinks, b.store, b.name)
-
-  const questionsByTarget = new Map<string, Question[]>()
-  for (const q of spec.questions) if (q.target) questionsByTarget.set(q.target, [...(questionsByTarget.get(q.target) ?? []), q])
 
   return {
     spec,
@@ -204,18 +155,12 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
     flows: byId(spec.flows),
     endpoints: byId(spec.endpoints),
     tables: new Map([...spec.data.tables, ...spec.data.buckets].map((t) => [t.name, t])),
-    decisions: byId(spec.decisions),
-    impacts: byId(spec.impacts),
-    impactsFor: (id) => [...(impactsBy.get(id) ?? [])],
     columns,
     stateColumns: new Set(allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "states" && b.column ? [b.column] : []))),
-    questions: byId(spec.questions),
     zones: byId(spec.zones),
     raw,
     flowsOf: (id) => flowsOfStory.get(id) ?? [],
     backlinks,
-    questionsFor: (id) => questionsByTarget.get(id) ?? [],
-    review: new Map((spec.review?.items ?? []).map((r) => [r.target, r])),
     // 同じ場所を複数の所から指すときは、差分の付いたものを残す
     code: specCodes(spec)
       .map((x) => x.code)
@@ -259,8 +204,6 @@ export const documentSpec = (model: Model): Spec => (model.page ? { ...model.spe
 
 export interface Loaded {
   previews?: Record<string, import("@shinaps/devview-schema").SitePreview>
-  answerScope?: string
-  hear?: boolean
   guide?: Guide
   backLink?: string
   linkedDocument?: (id: string) => Loaded | undefined
@@ -277,5 +220,3 @@ export interface Loaded {
 /** 同じ ID の別文書へ切り替わったときも、元の文書の描画や選択を引き継がない。 */
 export const selectedFile = (data: Loaded, id = data.currentId) => data.specs.find((x) => x.id === id)?.file
 export const documentKey = (data: Loaded) => selectedFile(data) ?? data.currentId
-
-export const REVIEW_LABEL = { ok: "設計どおり", diff: "設計と違う", missing: "未実装" } as const

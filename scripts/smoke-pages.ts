@@ -45,15 +45,12 @@ export function pageSchemaChecks(failures) {
     fail("ない部品を parent にしたのをエラーにしない")
   if (!has(validate(spec("# x\n\n```devview components\n```", [])), "warnings", "中身の図")) fail("中身の図(```devview <親>)のない親を注意しない")
   const twice = validate({
-    ...spec("# x\n\n```devview a\n```\n\n```devview D-1\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview D-1\n```"]]),
-    decisions: [{ id: "D-1", title: "決め", why: "理由" }],
+    ...spec("# x\n\n```devview a\n```\n\n```devview US-1\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview US-1\n```"]]),
+    stories: [{ id: "US-1", who: "利用者", want: "決め", acceptance: ["確認"] }],
   })
-  if (!has(twice, "warnings", "D-1 が x.md と x.more.md の両方に置かれています")) fail("同じカードを2つのページに置いたのを注意しない")
+  if (!has(twice, "warnings", "US-1 が x.md と x.more.md の両方に置かれています")) fail("同じカードを2つのページに置いたのを注意しない")
   if (!has(validate(spec("# x\n\n```devview a\n```\n\n[次](x.Bad_X.md)", [["Bad_X", "# 次"]])), "errors", 'ページの名前 "Bad_X"'))
     fail("英小文字のスラッグでないページの名前をエラーにしない")
-  const q = { id: "Q-1", text: "どちらにするか", options: [{ title: "a" }, { title: "b" }] }
-  if (!has(validate({ ...spec("# x\n\n```devview a\n```\n\n[次](x.more.md)", [["more", "# 次\n\n```devview Q-1\n```"]]), questions: [q] }), "warnings", "未決事項は最初のページ"))
-    fail("最初のページ以外に置いた未決事項を注意しない")
   // その場の構成図は親に畳まず並べて描くので、parent を書いたら知らせる(置けない中身の図を促す注意は出さない)
   const inline = parseInlineSpec(JSON.stringify({ components, connections: [] }))
   if ("error" in inline) throw new Error(inline.error)
@@ -134,8 +131,7 @@ export async function checkPages({ browser, base, dir, root, failures, until, cl
 
   // 降りる印: 親の中身の図を置いたページへ移り、中身の図に着く。中身の図は子と外の相手を描く
   // 押す前に印を画面に入れておき、その位置を覚える(押すときに送られると、覚えた位置と違う所から降りる)
-  await page.locator('[data-drill-mark="pay"]').scrollIntoViewIfNeeded()
-  await page.locator("main").evaluate((m) => m.scrollBy(0, 40))
+  await page.locator('[data-drill-mark="pay"]').evaluate((el) => el.scrollIntoView({ block: "center" }))
   const before = await scroll()
   if (before < 100) fail(`降りる前に本文を送れていない(${before})`)
   await page.locator('[data-drill-mark="pay"]').click()

@@ -113,7 +113,7 @@ function check(targets: string[], strict = false): number {
  * 文書のファイルを渡すと、その文書(と同じ名前の .json)だけを一覧にし、その文書を選んだ URL を出す
  * (リポジトリの根の README.md を渡しても、隣の CHANGELOG.md などを文書として並べない)
  */
-async function serve(target: string | undefined, port: number, hear = false): Promise<number | undefined> {
+async function serve(target: string | undefined, port: number): Promise<number | undefined> {
   let dir = resolve(target ?? ".devview")
   let pick: string | undefined
   if (!existsSync(dir)) {
@@ -134,16 +134,10 @@ async function serve(target: string | undefined, port: number, hear = false): Pr
   }
   // check と outline では、表示用の文法や HTTP サーバーを読み込まない。
   const { createDocumentServer } = await import("./server.js")
-  const { server, listening, initialId } = createDocumentServer(
-    dir,
-    pick,
-    includeLinkIcons,
-    (v) => {
-      console.error(basename(v.file))
-      report(v, console.error)
-    },
-    hear ? (id, answer) => console.log(JSON.stringify({ type: "devview-answers", id, answer })) : undefined,
-  )
+  const { server, listening, initialId } = createDocumentServer(dir, pick, includeLinkIcons, (v) => {
+    console.error(basename(v.file))
+    report(v, console.error)
+  })
   server.on("error", (e: NodeJS.ErrnoException) => {
     console.error(`${c.red}起動できません:${c.reset} ${e.code === "EADDRINUSE" ? `ポート ${port} は使用中です。--port で別の番号を指定してください。` : e.message}`)
     process.exit(1)
