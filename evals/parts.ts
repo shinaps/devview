@@ -53,8 +53,8 @@ export function checkPart(name: string, blocks: DocBlock[], doc: string) {
         yes.length !== 1 ||
         no.length !== 1 ||
         skip.test(yes[0]) ||
-        /任意|省略可/.test(yes[0]) ||
-        !(column < 0 ? /人数/ : /人数|必須|記入|入力|必要|○/).test(yes[0]) ||
+        /任意|省略可|必須ではない|必要ない|人数以外/.test(yes[0]) ||
+        !(column < 0 ? /人数/ : /人数|^(?:必須|必要|○|(?:必ず|自由)?(?:記入|入力)(?:する|あり|[はが]?(?:必須|必要))?)$/).test(yes[0]) ||
         !skip.test(no[0])
       )
         return "希望するときだけ人数を聞く条件を確認できません"

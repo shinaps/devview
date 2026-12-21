@@ -51,3 +51,15 @@ export function hasSeriesUnit(name: string) {
   const plain = seriesPlain(name)
   return !!SERIES_UNIT.exec(plain)?.[1].trim() && !!plain.replace(SERIES_UNIT, "").trim()
 }
+
+/** Markdown の表の行のセル。\| はセルの区切りではなく、文字の | として読む(check とビューアが同じに読む) */
+export const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/(?<!\\)\|$/, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.replace(/\\\|/g, "|").trim())
+/** 表の行(| で始まり | で終わる)と、2行目の区切りの行(|---|:--:|) */
+export const TABLE_ROW = /^\s*\|.*\|\s*$/
+export const TABLE_RULE = /^[\s|:-]+$/

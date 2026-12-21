@@ -69,3 +69,24 @@ export function unionType(u: ResponseUnion) {
   })
   return [`type ${u.name} =`, ...branches].join("\n")
 }
+
+export const unionAdvice =
+  "判別可能なユニオン（discriminatedUnion）は response.union に書いてください。name と discriminator を指定し、共通項目は common、分岐は variants に value・fields・example を全種類分書きます。response.fields と response.example は外してください"
+
+/** 列挙値だけでは型が変わるとは限らない。応答直下の別の項目がその値に依存するときだけ分岐を求める。 */
+export function responseShape(fields: { name: string; type: string; desc: string; in?: string; change?: string }[]) {
+  const body = fields.filter((f) => f.in !== "header" && f.change !== "removed")
+  const keys = new Map(body.map((f) => [f.name, f]))
+  for (const field of body) {
+    const text = field.desc.replace(/[`"'「」]/g, "")
+    const conditions = text.matchAll(
+      /(?:^|[\s（(。、])([a-zA-Z_][\w-]*)\s*(?:={1,3}|が|は)\s*([\w.-]+)\s*(?:の(?:場合|とき|時)|なら)?\s*(?:のみ|だけ|に限り|にだけ|の場合に限り)\s*(?:返(?:す|される)|含(?:む|まれる)|付く|(?:返却|存在|付与|出現|必須)(?:する|される|です|[。、\s]|$))/g,
+    )
+    for (const [, k, v] of conditions) {
+      const key = keys.get(k)
+      if (!key || field === key) continue
+      const literals = key.type.split("|").map((s) => s.trim())
+      if (key.type === "string" || (literals.length > 1 && literals.some((s) => s === '"' + v + '"' || s === "'" + v + "'"))) return { key: k, field: field.name }
+    }
+  }
+}

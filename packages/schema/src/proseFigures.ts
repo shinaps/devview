@@ -10,10 +10,10 @@
  * index.ts は validate からこれを呼ぶので、ここからは index.ts の値を読まない(型だけ。読むと輪になる)
  */
 import { dayValue } from "./lanes.ts"
-import { maskInlineCode, stripInlineCode } from "./basics.ts"
+import { maskInlineCode, stripInlineCode, tableCells, TABLE_ROW, TABLE_RULE } from "./basics.ts"
 import type { DocBlock, Spec } from "./index.ts"
 
-type Kind = "stages" | "schedule" | "flow" | "steps" | "numbers" | "structure"
+type Kind = "trace" | "history" | "exchange" | "transfer" | "comparison" | "transitions" | "stages" | "schedule" | "flow" | "steps" | "numbers" | "structure"
 export type ProseFigure = { line: number; kind: Kind; source: "表" | "段落" | "箇条書き" }
 
 /** 文書の段落・箇条書き・表・見出しのまとまり。items は箇条書きなら1項目ずつ、段落なら1文ずつ */
@@ -21,7 +21,6 @@ type Unit = { type: "para" | "list" | "ordered" | "check" | "table" | "head"; st
 
 const LIST_ITEM = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/
 const CHECK_ITEM = /^\s*[-*+]\s+\[[ xX]\]\s/
-const TABLE_LINE = /^\s*\|.*\|\s*$/
 
 function units(text: string, line: number): Unit[] {
   const out: Unit[] = []
@@ -34,7 +33,7 @@ function units(text: string, line: number): Unit[] {
     if (!l.trim() || /^\s*\[!\w+\]/.test(l)) return close()
     const type: Unit["type"] = /^\s*#/.test(l)
       ? "head"
-      : TABLE_LINE.test(l)
+      : TABLE_ROW.test(l)
         ? "table"
         : CHECK_ITEM.test(l)
           ? "check"
@@ -153,10 +152,44 @@ function changesColumns(u: Unit) {
   return add >= 0 && rows.slice(add + 1).some((row) => /列.{0,10}(削除|廃止|差し替え)/.test(row))
 }
 
+// 候補ごとに同じ二つ以上の観点を繰り返す箇条書きに限定する。単なる選択肢や作業の列挙は除く。
+function repeatedCriteria(u: Unit) {
+  if (u.type !== "list" || u.items.length < 2) return false
+  const criteria = u.items.map(
+    (item) => new Set(Array.from(stripInlineCode(item, "x").matchAll(/(?:^|(?<=[、,\s（(：:]))([\p{L}][^、,。()（）\s：:]{0,15})[：:](?=\s*[^\s、,])/gu), (m) => m[1])),
+  )
+  return [...criteria[0]].filter((key) => criteria.every((keys) => keys.has(key))).length >= 2
+}
+
+// 列名だけが似た比較表を誤って変えないよう、専用部品に移せる列構成と値を併せて見る。
+function tableKind(items: string[]): Kind | undefined {
+  const [header, ...rows] = items.filter((l) => !TABLE_RULE.test(l)).map(tableCells)
+  if (!header || rows.length < 2 || rows.some((r) => r.length !== header.length || r.some((c) => !c))) return
+  const columns = header.map((c) => c.replace(/\*\*|`/g, "")).join("|")
+  if (/^(遷移元|現在の状態|変更前の状態)\|(イベント|きっかけ)\|(遷移先|次の状態|変更後の状態)$/.test(columns)) return "transitions"
+  if (/^(?:#\|)?送信元\|送信先\|(処理|メッセージ)$/.test(columns)) return "exchange"
+  if (/^(区間|処理)\|開始(位置)?\|所要時間$/.test(columns) && rows.every((r) => r.slice(1).every((v) => /^\d+(?:\.\d+)?\s*(?:µs|us|ms|s|min|h)$/.test(v)))) return "trace"
+  if (
+    /^(時刻|日時|日付)\|(出来事|イベント)$/.test(columns) &&
+    (rows.length >= 5 || rows.some((r) => r[0].includes(":"))) &&
+    rows.every((r) => /^(?:\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d)?|\d\d:\d\d)$/.test(r[0]))
+  )
+    return "history"
+  if (
+    /^(元|流入元)\|(先|流出先)\|[^|]+[（(][^|()（）]+[）)]$/.test(columns) &&
+    rows.every((r) => /^\d+(?:\.\d+)?$/.test(r[2]) && Number(r[2]) > 0) &&
+    new Set(rows.map((r) => r[0])).size < new Set(rows.map((r) => JSON.stringify(r.slice(0, 2)))).size
+  )
+    return "transfer"
+}
+
 function judge(spec: Spec, u: Unit, heading: string): Kind | undefined {
   if (u.type === "table" && !spec.views.length && changesColumns(u)) return "stages"
   if (schedule(u, heading)) return "schedule"
-  if (u.type === "table") return
+  if (u.type === "table") {
+    return tableKind(u.items)
+  }
+  if (repeatedCriteria(u)) return "comparison"
   const plain = stripInlineCode(u.items.join("\n"), "x")
   if (u.items.some((s) => chainLength(s) >= MIN_CHAIN) || (plain.match(ORDER)?.length ?? 0) >= MIN_ORDER || (u.type === "ordered" && u.items.filter(acts).length >= MIN_STEPS))
     // コンポーネントどうしのやりとり(名前とつながりの動詞のある段が2つ以上)は手順図、そうでない手順(人が順にする作業・移行の段階)はチェックリスト。
@@ -174,7 +207,7 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
   if (!b) return out
   const add = (...ks: Kind[]) => ks.forEach((k) => out.add(k))
   if ("items" in b && "start" in b) {
-    if (b.type === "table") add("numbers", "structure", "steps")
+    if (b.type === "table") add("numbers", "structure", "steps", "comparison")
     if (b.type === "check") add("steps", "flow")
     return out
   }
@@ -183,6 +216,11 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
     for (const x of d.type === "compare" ? d.parts.flat() : d.items.flatMap((y) => y.parts)) for (const k of partKinds(spec, x)) out.add(k)
     return out
   }
+  if (d.type === "states") add("transitions")
+  if (d.type === "trace") add("trace")
+  if (d.type === "timeline") add("history")
+  if (d.type === "figure" && d.figure.kind === "sankey") add("transfer")
+  if (d.type === "arch" && d.inline) add("exchange")
   if (d.type === "states" || d.type === "timeline" || d.type === "gantt" || d.type === "journey" || d.type === "gitgraph") add("flow", "steps")
   if (d.type === "gantt" || d.type === "calendar") add("schedule")
   if (d.type === "trace") add("flow", "numbers")
@@ -193,6 +231,7 @@ function partKinds(spec: Spec, b: DocBlock | Unit | undefined): Set<Kind> {
     const ids = d.type === "embed" ? d.ids : [d.what]
     const comps = new Set([...spec.components.map((c) => c.id), ...spec.zones.map((z) => z.id), ...spec.models.map((m) => m.id), ...spec.data.tables.map((t) => t.name)])
     for (const id of ids) {
+      if (spec.flows.some((f) => f.id === id)) add("exchange")
       if (spec.flows.some((f) => f.id === id) || spec.stories.some((s) => s.id === id) || id === "stories") add("flow", "steps", "structure")
       if (comps.has(id) || spec.endpoints.some((e) => e.id === id) || id === "api" || id === "data") add("structure", "flow")
     }
@@ -234,6 +273,12 @@ export function proseFigures(spec: Spec, byPage: DocBlock[][]): ProseFigure[] {
 }
 
 const ADVICE: Record<Kind, string> = {
+  trace: "区間の開始位置と所要時間がそろっています。処理の重なりを見るならトレース `trace` に「区間 | 開始 | 所要時間」を書きます",
+  history: "日時と出来事が並んでいます。経緯を追うならタイムライン `timeline` に「日時 | 出来事」を書きます",
+  transfer: "同じ元から複数の先に量が分かれています。配分を追うならサンキー `sankey` に「元 | 先 | 量(単位)」と実測値を書きます",
+  exchange: "送信元・送信先・処理が並んでいます。サービス間の順序を追うなら手順図 `flow` の flows に各手順とその説明を書きます。表も同時に出ます",
+  comparison: "複数の項目に同じ観点が繰り返されています。候補を行、共通の観点を列にした Markdown 表にまとめると、違いが一目で読めます",
+  transitions: "状態とイベントごとの遷移先が並んでいます。状態遷移図 `states` に置き換えると一つの定義で表と図が出ます。元の表は重ねません",
   stages:
     "列の追加と削除が別の段階にあります。各段階の列を views に定義し、表の行から [[V-1]] の形で参照すると、新旧の列が共存する期間が一目で読めます。材料にない列は補わないでください",
   schedule:
@@ -287,10 +332,10 @@ export function longCells(byPage: DocBlock[][]): LongCell[] {
       let head: string[] | undefined
       b.text.split("\n").forEach((raw, k) => {
         const l = raw.replace(/^\s*>\s?/, "")
-        if (!TABLE_LINE.test(l)) head = undefined
+        if (!TABLE_ROW.test(l)) head = undefined
         const item = /^\s*[-*+]\s+\[[ xX]\]\s+(.*)$/.exec(l)
         if (item && long(item[1])) out.push({ line: b.line + k, check: true })
-        if (!TABLE_LINE.test(l) || /^[\s|:-]+$/.test(l)) return
+        if (!TABLE_ROW.test(l) || TABLE_RULE.test(l)) return
         // コードの中の |(シェルのパイプなど)は区切りにしない
         const row = l.trim().replace(/^\||\|$/g, "")
         const cuts = [...maskInlineCode(row).matchAll(/(?<!\\)\|/g)].map((m) => m.index)

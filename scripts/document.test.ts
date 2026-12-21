@@ -130,12 +130,13 @@ test("同名の部品 JSON を足しても本文の ID と題を引き継ぎ、�
 
 test("API は送信・応答のそれぞれで本文例と本文なしを区別する", () => {
   const endpoint = { id: "E-1", component: "api", method: "POST", path: "/photos" }
-  const issues = (request: object, response: object) =>
+  const issues = (request: object, response: object, doc = "```devview E-1\n```", stories: object[] = []) =>
     validate({
       feature: { id: "upload", title: "写真を送る" },
       components: [{ id: "api", name: "写真", kind: "worker" }],
       endpoints: [{ ...endpoint, ...request, response: { status: "200", ...response } }],
-      doc: "```devview E-1\n```",
+      stories,
+      doc,
     }).errors.map((x) => x.path)
   const union = {
     name: "Result",
@@ -147,6 +148,28 @@ test("API は送信・応答のそれぞれで本文例と本文なしを区別�
   }
   const checkUnion = (u: object) => issues({ requestNoBody: true }, { union: u })
   expect(checkUnion(union)).toEqual([])
+  expect(issues({ requestNoBody: true }, { union }, "```devview US-1\n```", [{ id: "US-1", who: "利用者", want: "投稿", refs: ["E-1"] }])).toContain("endpoints.0")
+  expect(issues({ requestNoBody: true }, { union }, "[[E-1]]")).toContain("endpoints.0")
+  expect(issues({ requestNoBody: true }, { union }, "```devview api\n```")).toEqual([])
+  const key = { name: "status", type: '"ok" | "failed"', required: true }
+  for (const desc of ["status が failed の場合のみ true、それ以外は false", "status が failed の場合のみ返却値は true、それ以外は false"])
+    expect(issues({ requestNoBody: true }, { fields: [key, { name: "retry", type: "boolean", required: true, desc }], example: { status: "ok", retry: false } })).toEqual([])
+  const count = { name: "size", type: "integer", required: false }
+  const flat = { fields: [key, count], example: { status: "ok", size: 42 } }
+  expect(issues({ requestNoBody: true }, flat)).toEqual([])
+  for (const invalid of [
+    { ...flat, discriminatedUnion: union },
+    { ...flat, discriminator: "status" },
+    { ...flat, fields: [key, { ...count, desc: "status が ok の場合のみ返す" }] },
+    {
+      ...flat,
+      fields: [
+        { ...key, type: "string" },
+        { ...count, desc: 'status="ok" のときだけ返す' },
+      ],
+    },
+  ])
+    expect(issues({ requestNoBody: true }, invalid).some((path) => path.startsWith("endpoints.0.response."))).toBe(true)
   const [first, second] = union.variants
   for (const invalid of [
     first,
@@ -252,4 +275,43 @@ test("本文に登場しない言語も、入れ子の列や API 項目の説明
       .map((c) => c.path)
       .sort(),
   ).toEqual(["code.sql", "code.ts"])
+})
+
+test("表は見出しに対応する列とデータが必要。セル内の縦線は列に数えない", () => {
+  const check = (doc: string) => validate({ feature: { id: "x", title: "例" }, doc }).errors
+  const head = "| 案 | 費用 |\n"
+  expect(check(head + "|---|---|\n| A | 未定 |\n> | x | y | z |\n> |---|---|---|\n> | 1 | 2 | 3 |")).toEqual([])
+  expect(check(head + "|---|---|")).toContainEqual(expect.objectContaining({ message: expect.stringContaining("データ") }))
+  expect(check(head + "|---|---|\n| A |")).toContainEqual(expect.objectContaining({ path: "文書 3 行目", message: expect.stringContaining("列数") }))
+  expect(check(head + "|---|---|---|\n| A | 未定 |")).toContainEqual(expect.objectContaining({ path: "文書 2 行目", message: expect.stringContaining("列数") }))
+  expect(check(head + "|---|---|\n| A \\| B | 未定 |")).toEqual([])
+})
+
+test("同じ比較軸の反復と遷移表に提案し、単なる列挙や通常の表には提案しない", () => {
+  const hints = (doc: string) =>
+    validate({ feature: { id: "x", title: "例" }, doc })
+      .warnings.map((w) => w.message)
+      .join()
+  const list = "- A：費用：安い、納期：遅い\n- B：費用：高い、納期：早い"
+  const table = "| 案 | 費用 | 納期 |\n|---|---|---|\n| A | 安い | 遅い |\n| B | 高い | 早い |"
+  expect(hints(list)).toContain("共通の観点")
+  expect(hints(list + "\n\n" + table)).not.toContain("共通の観点")
+  expect(hints("- A：安い\n- B：高い")).not.toContain("共通の観点")
+  expect(hints(table)).not.toContain("状態遷移図")
+  expect(hints("| 現在の状態 | イベント | 遷移先 |\n|---|---|---|\n| A | 開始 | B |\n| B | 戻る | A |")).toContain("状態遷移図")
+})
+
+test("表の列と値から一つの表現を提案し、根拠のない時間や量には提案しない", () => {
+  const advice = (rows: string[]) =>
+    validate({ feature: { id: "x", title: "例" }, doc: rows.map((r) => "|" + r + "|").join("\n") })
+      .warnings.map((w) => w.message)
+      .join()
+  expect(advice(["送信元|送信先|処理", "端末|API|照会", "API|端末|結果"])).toContain("手順図")
+  expect(advice(["日付|出来事", "2026-01-01|開始", "2026-01-02|終了"])).not.toContain("timeline")
+  expect(advice(["元|先|費用(円)", "A|B|0", "A|C|10"])).not.toContain("sankey")
+  expect(advice(["時刻|出来事", "09:01|検知", "09:12|復旧"])).toContain("timeline")
+  expect(advice(["区間|開始|所要時間", "全体|0ms|20ms", "読込|1ms|5ms"])).toContain("trace")
+  expect(advice(["区間|開始|所要時間", "全体|明日|半日", "読込|未定|未定"])).not.toContain("trace")
+  expect(advice(["元|先|費用(円)", "A|B|20", "A|C|10"])).toContain("sankey")
+  expect(advice(["元|先|費用", "A|B|20", "A|C|10"])).not.toContain("sankey")
 })

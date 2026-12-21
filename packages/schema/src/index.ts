@@ -1,9 +1,12 @@
-import { ResponseUnion, unionType } from "./responseUnion.ts"
+import { ResponseUnion, unionType, responseShape, unionAdvice } from "./responseUnion.ts"
 export * from "./responseUnion.ts"
 export * from "./site.js"
 import { layout, parseSite } from "./site.js"
 import { z } from "zod"
 import {
+  tableCells,
+  TABLE_RULE,
+  TABLE_ROW,
   SERIES_FORECAST,
   seriesPlain,
   hasSeriesUnit,
@@ -1337,17 +1340,6 @@ const signedNum = (v: number) => (v > 0 ? `+${v}` : `${v}`)
 /** 足し算の結果と書いた値が同じか(0.1 + 0.2 のような小数の足し算の誤差は同じとみなす) */
 export const sameSum = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
 
-/** Markdown の表の行のセル。\| はセルの区切りではなく、文字の | として読む(check とビューアが同じに読む) */
-export const tableCells = (line: string) =>
-  line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/(?<!\\)\|$/, "")
-    .split(/(?<!\\)\|/)
-    .map((c) => c.replace(/\\\|/g, "|").trim())
-/** 表の行(| で始まり | で終わる)と、2行目の区切りの行(|---|:--:|) */
-export const TABLE_ROW = /^\s*\|.*\|\s*$/
-export const TABLE_RULE = /^[\s|:-]+$/
 /** 指標のカードの値を照らすための形(空白・桁区切り・強調・コードの印を落とす) */
 const statKey = (t: string) => t.replace(/[\s,，*`]/g, "")
 /** key が hay の中に、前後の数字に続かない形で出るか(「30分」を「130分」の中に見つけない) */
@@ -2266,11 +2258,15 @@ const docLines = (b: Extract<DocBlock, { type: "md" }>) => b.text.split("\n").ma
  * 注記の中の表も docLines で > を落として読む(表の画像・合計の確かめが、注記の中の表を見落とさないように)
  */
 const docTables = (b: Extract<DocBlock, { type: "md" }>) => {
-  const out: { line: number; rows: { cells: string[]; line: number }[] }[] = []
+  const out: { line: number; rows: { cells: string[]; line: number }[]; rules: { line: number; width: number }[] }[] = []
+  const quoted = b.text.split("\n").map((line) => line.startsWith(">"))
   docLines(b).forEach((l, k, ls) => {
     if (!TABLE_ROW.test(l)) return
-    if (!TABLE_ROW.test(ls[k - 1] ?? "")) out.push({ line: b.line + k, rows: [] })
-    if (!TABLE_RULE.test(l)) out.at(-1)!.rows.push({ cells: tableCells(l), line: b.line + k })
+    if (quoted[k] !== quoted[k - 1] || !TABLE_ROW.test(ls[k - 1] ?? "")) out.push({ line: b.line + k, rows: [], rules: [] })
+    const table = out.at(-1)!
+    const cells = tableCells(l)
+    if (TABLE_RULE.test(l)) table.rules.push({ line: b.line + k, width: cells.length })
+    else table.rows.push({ cells, line: b.line + k })
   })
   return out
 }
@@ -2727,7 +2723,7 @@ function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true): Set<s
   }
   // ストーリーと手順図は1つの部品なので、どちらを置いても両方が描かれる
   for (const st of spec.stories) {
-    if (out.has(st.id)) st.refs.forEach((r) => out.add(r))
+    if (out.has(st.id)) st.refs.filter((r) => chips || spec.flows.some((f) => f.id === r)).forEach((r) => out.add(r))
     else if (st.refs.some((r) => spec.flows.some((f) => f.id === r) && out.has(r))) out.add(st.id)
   }
   return out
@@ -3180,7 +3176,12 @@ export function validate(raw: unknown): Validation {
   // なくした部品の項目は、上でエラーにしたので「スキーマにない項目」の注意を重ねない
   const unknown: Issue[] = []
   unknownKeys(raw, spec, "", unknown)
-  warnings.push(...unknown.filter((w) => !covered(w.path)))
+  for (const issue of unknown) {
+    if (covered(issue.path)) continue
+    // Zod が未知のキーを捨てる前の入力から、分岐の定義を通常応答として失う事故を拾う。
+    if (/^endpoints\.\d+\.response\.(?:discriminatedUnion|variants|discriminator)$/.test(issue.path)) errors.push({ path: issue.path, message: unionAdvice })
+    else warnings.push(issue)
+  }
   checkDiagrams(spec, errors, warnings)
   checkTallArch(spec, warnings)
   // 図で見せるべきこと(手順の流れ・数の比べ・構成のつながり)を文だけで書いた段落・箇条書き(proseFigures.ts)
@@ -3391,7 +3392,11 @@ export function validate(raw: unknown): Validation {
             `endpoints.${i}.response.union`,
             "union の項目と例は common と variants に書き、response.fields・example・noBody は外してください",
           )
-        } else checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
+        } else {
+          const shape = responseShape(e.response.fields)
+          if (shape) errors.push({ path: `endpoints.${i}.response.union`, message: `${shape.key} の値によって ${shape.field} の有無が変わります。${unionAdvice}` })
+          else checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
+        }
       }
       need(e.payloadExample === undefined, `endpoints.${i}.payloadExample`, "payloadExample はイベントだけで使います")
       if (e.consumers.length || e.key || e.fields.length)
@@ -4093,12 +4098,27 @@ export function validate(raw: unknown): Validation {
         for (const x of b.issues) (x.error ? errors : warnings).push({ path: x.line === undefined ? at : `文書 ${b.line + x.line + 1} 行目`, message: x.message })
       // 表の合計の行(最後の行の1列目が「合計」「計」)が、数値の列の和と合うか(ビューアが太字で区切って合計として見せるので、合わないと読み手が誤った合計を信じる)
       if (b.type === "md")
-        for (const t of docTables(b))
+        for (const t of docTables(b)) {
+          // ビューアは列の位置で見出しと値を対応付ける。列がずれると別の候補の値に見える。
+          const width = t.rows[0]?.cells.length
+          if (!width || t.rows.length < 2) errors.push({ path: `文書 ${t.line} 行目`, message: "表には見出しとデータを1行以上書いてください。見出しだけなら本文にしてください" })
+          if (width) {
+            const checkWidth = (line: number, actual: number) => {
+              if (actual !== width)
+                errors.push({
+                  path: `文書 ${line} 行目`,
+                  message: `表の見出しは${width}列ですが、この行は${actual}列です。区切り行と各行の列数をそろえ、セル内の縦線は \\| と書いてください`,
+                })
+            }
+            for (const r of t.rows.slice(1)) checkWidth(r.line, r.cells.length)
+            for (const r of t.rules) checkWidth(r.line, r.width)
+          }
           for (const g of tableSumGaps(t.rows.map((r) => r.cells)))
             warnings.push({
               path: `文書 ${t.line} 行目`,
               message: `表の「${g.column}」の合計 ${g.written} が、上の行の和 ${g.sum} と合いません(和を取らない列なら、合計の行のその列は空か - にしてください)`,
             })
+        }
       if (b.type === "tree" || b.type === "timeline" || b.type === "stats") need(b.items.length > 0, at, `${b.type} の中に表示する項目を書いてください`)
       if (b.type === "timeline")
         b.items.forEach(
@@ -4246,6 +4266,13 @@ export function validate(raw: unknown): Validation {
             path: x.path,
             message: `${x.id} は文の中のチップで名前が出るだけで、文書のどの図にも描かれていません。構成図(\`\`\`devview components か \`\`\`devview ${x.id})を置いてください`,
           })
+        continue
+      }
+      if (x.kind === "endpoint" && !placed.has(x.id) && spec.endpoints.some((e) => e.id === x.id && e.response?.union)) {
+        errors.push({
+          path: x.path,
+          message: `[[${x.id}]] は名前だけを表示します。判別キーと全分岐の型・例を表示するため、本文に次の2行を置いてください。\n\`\`\`devview ${x.id}\n\`\`\``,
+        })
         continue
       }
       if (!shown.has(x.id)) warnings.push({ path: x.path, message: `${x.id} は文書に出てきません。文書に置くか、データから消してください` })

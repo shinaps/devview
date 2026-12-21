@@ -475,9 +475,9 @@ const prepareFiles = () => [
   // check の成功の行に、地の文(型の目安と比べる)と全体(上限と比べる)の字数が出る
   schedule(async () => {
     const f = join(dir, "prose.md")
-    writeFileSync(f, "# 題\n\nあいう えお `ls`\n\n- [ ] か\n\n> [!NOTE]\n> き\n\n| a |\n|---|\n\n```sh\nls\n```\n")
+    writeFileSync(f, "# 題\n\nあいう えお `ls`\n\n- [ ] か\n\n> [!NOTE]\n> き\n\n| a |\n|---|\n| 1 |\n\n```sh\nls\n```\n")
     const out = await cli("check", f)
-    if (!out.includes("地の文 5字・全体 31字(上限 2500)")) failures.push(`[check] 成功の行に地の文と全体の字数が出ない(${out.trim()})`)
+    if (!out.includes("地の文 5字・全体 34字(上限 2500)")) failures.push(`[check] 成功の行に地の文と全体の字数が出ない(${out.trim()})`)
   }),
   // outline: レビューする側のための事実の一覧。節ごとの見出しと部品のキー・行・地の文の字数、地の文を挟んでも続く同じ部品、check の結果を出す
   schedule(async () => {

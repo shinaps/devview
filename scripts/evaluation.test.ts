@@ -66,6 +66,10 @@ test("比較表の回答条件を逆にした初稿を見逃さない", () => {
     return checkPart("parts-04", parseDoc(doc), doc)
   }
   expect(check("必須", "不要")).toBeUndefined()
+  expect(check("入力が必要", "不要")).toBeUndefined()
+  expect(check("人数以外を入力", "不要")).toBeDefined()
+  expect(check("入力は必須ではない", "不要")).toBeDefined()
+  expect(check("メールアドレスのみ入力", "不要")).toBeDefined()
   expect(check("入力は任意", "不要")).toBeDefined()
   expect(check("メールアドレス必須", "不要", "回答項目")).toBeDefined()
   expect(check("不要", "必須")).toBeDefined()
