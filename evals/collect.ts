@@ -166,7 +166,7 @@ function partsOf(mdFile: string, caseName: string) {
         add("前後の比較")
         break
       case "select":
-        add(b.presentation === "deck" ? "スライド" : b.presentation === "directory" ? "比較一覧" : "選んで見る")
+        if (b.presentation) add(b.presentation === "deck" ? "スライド" : "比較一覧")
         break
       case "image-notes":
         add("画像")

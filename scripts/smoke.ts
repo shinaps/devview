@@ -66,7 +66,6 @@ import {
   checkLineCharts,
   checkNumUnits,
   checkPieLeaders,
-  checkRoutes,
   checkRuledTables,
   checkTableCards,
 } from "./smoke-data.ts"
@@ -535,14 +534,12 @@ const prepareFiles = () => [
     }
   }),
   // 部品カタログ: 書き出せる(parts.md の書き方と、書き出す描かれ方だけの文書が check を通る)
-  // 選んで見るの項目は全部並べて書き出す(見本の描かれ方の確かめは、選ばれていない項目も見る)。選んで見るそのものは、ほどかない catalog-select.html で確かめる
   catalogHtml(),
-  // 選んで見る(select)の確かめの文書: 写真のアップロードのデータに、構成図・API・手順図を選んで見る文書を書き、ほかの文書と一緒に書き出す(上のバーの文書の切り替えのボタンと見比べる)
   schedule(async () => {
     copyFileSync(join(root, "examples/cloudflare-upload.json"), join(dir, "select.json"))
     writeFileSync(
       join(dir, "select.md"),
-      "# 選んで見る\n\n[[E-2]] と [[F-1]] を見る。\n\n````select 見本\n--- 構成\n```devview components\n```\n--- API\n```devview E-2\n```\n--- 手順\n```devview F-1\n```\n--- 説明\n概要\n````\n\n" +
+      "# 項目のまとまり\n\n[[E-2]] と [[F-1]] を見る。\n\n````select 見本\n--- 構成\n```devview components\n```\n--- API\n```devview E-2\n```\n--- 手順\n```devview F-1\n```\n--- 説明\n概要\n````\n\n" +
         "続きの段落。\n\n".repeat(16) +
         "```chart stacked\n月 | 計算(万円) | DB(万円) | NAT(万円) | S3(万円) | 開発環境(万円)\n2026-07 | 374 | 167 | 104 | 84 | 70\n2026-08 | 378 | 168 | 106 | 86 | 70\n```\n",
     )
@@ -2093,15 +2090,15 @@ if (!filter) prep().catch(() => {})
     }).errors.filter((e) => e.path.startsWith("endpoints.0.request"))
   if (
     fields([
-      { name: "id", in: "path", type: "string" },
-      { name: "id", type: "string" },
+      { name: "id", in: "path", type: "string", required: true },
+      { name: "id", type: "string", required: true },
     ]).length
   )
     fail("path の id と body の id を、check が重なりとして知らせる")
   if (
     !fields([
-      { name: "id", type: "string" },
-      { name: "id", in: "body", type: "string" },
+      { name: "id", type: "string", required: true },
+      { name: "id", in: "body", type: "string", required: true },
     ]).length
   )
     fail("body の同じ名前の項目を、check が重なりとして知らせない")
@@ -3040,8 +3037,8 @@ const checkFrame = async (name, sandbox, scheme, files: string[]) => {
       // 初期表示で仕様の詳細を読むための操作は不要
       if (full)
         await step(`spec ${s} no inspector`, async () => {
-          // 拡大・画像の明るさは本文を隠さず、同じ内容の見え方だけを変える。
-          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand], [data-image-brightness])').count()
+          // 通信条件は補足として開く。本文の仕様は初めから読める。
+          const left = await app.locator('aside[aria-label="インスペクタ"], main [aria-expanded]:not([data-expand], [data-image-brightness], [data-api-conditions])').count()
           if (left) throw new Error(`押して開く所が ${left} 個ある`)
         })
       // 文字は 1rem 以上。1rem 未満は text-fine(ピル・札・図の線の上の札・目盛り・ID など、styles.css に理由とともに書いた例外)だけに許す
@@ -5668,19 +5665,10 @@ const checkSaga = async () => {
       .filter((e) => e.method === "event")
       .map((e) => {
         const c = card(e.id)
-        const route = c?.querySelector("[data-event-route]")
-        const pub = route?.querySelector("[data-publisher]")
-        const sub = route?.querySelector("[data-consumers]")
         return {
           id: e.id,
-          // 発行する部品 → トピック → 受ける部品の順に並ぶ(逆に読めると、発行する側が購読しているように見える)
-          order:
-            !!pub &&
-            !!sub &&
-            (pub as HTMLElement).dataset.publisher === e.component &&
-            route.querySelector("[data-topic]")?.textContent === e.path &&
-            (sub as HTMLElement).dataset.consumers === e.consumers.join(" ") &&
-            !!(pub.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING),
+          topic: c?.textContent.includes(e.path),
+          key: !e.key || c?.querySelector("[data-event-key]")?.textContent === e.key,
           returns: !!c && [...c.querySelectorAll("div")].some((d) => d.textContent.startsWith("返す")),
           payload: c?.querySelectorAll("tbody tr").length ?? 0,
         }
@@ -5710,7 +5698,7 @@ const checkSaga = async () => {
   }, spec)
   if (!r.events.length) fail("イベントのカードがない")
   for (const e of r.events) {
-    if (!e.order) fail(`${e.id} のカードが「発行 → トピック → 受ける」の順で読めない`)
+    if (!e.topic || !e.key) fail(`${e.id} のトピックまたは順序のキーが読めない`)
     if (e.returns) fail(`${e.id} はイベントなのに「返す」がある`)
     if (!e.payload) fail(`${e.id} のペイロードの表がない`)
   }
@@ -6445,7 +6433,10 @@ const checkChart = async ([width, zoom]: readonly [number, number]) => {
 const checkLanes = async (width, page) => {
   const fail = (m) => failures.push(`[レーン ${width}] ${m}`)
   // 依存(after)は、カタログの書き方から読む(画面の矢印の数だけでは、どれとどれがつながるべきか分からない)
-  const blocks = allBlocks(parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8")))
+  // スライド内の図は本文に並ばない。追加の検査用の図は本文の後に描かれる。
+  const parts = parseDoc(readFileSync(join(root, "catalog/parts.md"), "utf8"))
+  const extra = parseDoc(readFileSync(join(root, "scripts/fixtures/catalog-extra.md"), "utf8"))
+  const blocks = allBlocks([...parts.filter((b) => b.type !== "select" || b.presentation !== "deck"), ...extra])
   const colors = (row) => SERIES_COLORS.indexOf(row.color) + 1
   const deps = blocks.filter((b) => b.type === "gantt").map((b) => b.gantt.tasks.flatMap((t) => t.after.map((a) => [a, t.name])))
   await page
@@ -6944,7 +6935,7 @@ const checkThreshold = async (page) => {
     if (!ol) return null
     return {
       dots: [...ol.querySelectorAll("[data-timeline-dot]")].map((d) => d.getBoundingClientRect().top),
-      at: [...ol.querySelectorAll("[data-timeline-item] > span:first-child")].map((s) => Date.parse(s.textContent.trim())),
+      at: [...ol.querySelectorAll("[data-timeline-item] > [data-at]")].map((s) => Date.parse(s.textContent.trim())),
       cuts: ol.querySelectorAll("[data-timeline-cut]").length,
       ellipsis: ol.textContent.includes("…"),
     }
@@ -6954,7 +6945,7 @@ const checkThreshold = async (page) => {
     const ol = [...document.querySelectorAll('main article [data-block="timeline"] ol')].find((o) => o.querySelector("[data-phase]") && o.textContent.includes("2026-12-09"))
     if (!ol) return null
     // 時刻の列の1行目の字の左端(日付を添えた行も、時刻だけの行と同じ所から)
-    const at = [...ol.querySelectorAll("[data-timeline-item] > span:first-child")].map((s) => {
+    const at = [...ol.querySelectorAll("[data-timeline-item] > [data-at]")].map((s) => {
       const r = document.createRange()
       r.selectNodeContents(s.firstChild ?? s)
       return Math.round(r.getClientRects()[0]?.left ?? 0)
@@ -8135,7 +8126,7 @@ const checkCapture = async () => {
   if (errors.length) fail(`画像にするときにエラー: ${errors.join(" | ")}`)
   await ctx.close()
 }
-/** 選んで見る部品(```select)の項目ごとに図がある文書。項目の中の図の書き出しと、ページの画像が今の項目で写ることを確かめる */
+/** スライド・比較一覧の項目ごとに図がある文書。項目の中の図の書き出しと、ページの画像が今の項目で写ることを確かめる */
 const selectDoc = () => {
   const d = join(dir, "selectcase")
   mkdirSync(d, { recursive: true })
@@ -8221,7 +8212,7 @@ const checkImageCli = async () => {
 
 /**
  * 図の一覧(devview image --list。図を描かずに文書のデータから求める)と、ビューアが描いた図(window.__devviewCapture.list())が、
- * どの文書・ページ・選んで見る部品の項目でも、同じ名前で同じ順に並ぶ。CLI は一覧で選んだ図を、そのページ・項目を開いて画面の番号で撮る
+ * どの文書・ページ・各見本の項目でも、同じ名前で同じ順に並ぶ。CLI は一覧で選んだ図を、そのページ・項目を開いて画面の番号で撮る
  * (撮る前に名前が合うかを確かめ、食い違えば失敗にする)。図の判定や名前の付け方を lib/figures と doc/Doc.tsx の片方だけ変えるとここで分かる
  */
 const checkFigureList = async () => {
@@ -8280,7 +8271,7 @@ const checkFigureList = async () => {
     if (order.length > 1) await page.locator('aside [data-page-link=""]').first().click()
   })
   if (figures < 50) fail(`比べた図が少ない(${figures} 点)。文書の切り替えや一覧の読み方を確かめてください`)
-  // 見本にない形: 続きのページに選んで見る部品がある文書(項目ごとの図と、ページをまたいだ同じ名前)と、
+  // 見本にない形: 続きのページに各見本がある文書(項目ごとの図と、ページをまたいだ同じ名前)と、
   // ID の並びの添付の図(view.ids)を本文に置いた文書(添付の図の中にその ID の部品がもう一度並ぶ)
   const id = "figure-list"
   const md = join(dir, `${id}.md`)
@@ -8320,7 +8311,7 @@ const checkFigureList = async () => {
       compare(basename(file), want, pages)
     }
     const items = (await listed(md)).filter((l) => l.item).length
-    if (items < 4) fail(`選んで見る部品の項目の図が一覧に足りない(${items} 点)`)
+    if (items < 4) fail(`各見本の項目の図が一覧に足りない(${items} 点)`)
     if ((await listed(view)).length < 3) fail("添付の図の中の部品が一覧にない")
     // 図1点の書き出しは、ID のある図をその図だけを描くページ(?only=)で開く。中の部品(添付の図の中の構成図など)も描き、
     // 描けなかった図は文書全体を開き直す。中の部品が空の包みのまま撮られると図が縮むので、文書全体を開く --all の同じ図と名前と寸法で比べる
@@ -8386,9 +8377,6 @@ const checkPageImage = async () => {
   // 短い文書: ボタンで1枚の WebP
   {
     const { ctx, page } = await open(1440, "pagecase.html")
-    await page.evaluate(() => window.__devviewCapture.choose(0, 1))
-    await page.locator('main [data-select-item="返品"]').first().waitFor({ state: "attached", timeout: 3000 })
-    // 保存ボタンで実際に書き出す SVG から、選択中の項目と操作ボタンの有無も調べる。
     const parts = await page.evaluateHandle(() => {
       const seen: string[] = []
       const orig = XMLSerializer.prototype.serializeToString
@@ -8410,7 +8398,7 @@ const checkPageImage = async () => {
     if (size && !fits(size.h / 2 - 48, h, rows, 1))
       fail(`ページの画像の高さ ${size.h / 2 - 48}px(余白を除く)が、ページの長さ(${Math.round(h)}px、図の操作のボタンの行 ${rows} つ)と合わない`)
     const svg = await parts.evaluate((seen) => seen.join("\n"))
-    if (!svg.includes("返金済み") || svg.includes("支払い済み")) fail("ページの画像が、select で今選んでいる項目(返品)で写らない")
+    if (!svg.includes("返金済み") || !svg.includes("支払い済み")) fail("ページの画像に注文と返品の両方が写らない")
     if (/data-col-handle|aria-label="目次"|<header[^>]*class="[^"]*border-b/.test(svg)) fail("ページの画像に上のバー・目次・列の幅の取っ手が入る")
     if (/data-capture="(copy|save)"|data-expand/.test(svg)) fail("ページの画像に図の操作のボタンが入る")
     if (!svg.includes("選ぶ図")) fail("ページの画像に文書の題が入らない")
@@ -8591,90 +8579,16 @@ const checkLandingSaga = async (page, fail) => {
  * - 本文の列の取っ手: キーで幅を変え・Enter で既定の幅に戻し、ドラッグが取り消されても終わる(残った幅を保存し、その後の指の動きで幅を変えない)
  * - 窓の幅が 768px をまたいで変わり、スクロールする箱が <main> とページで入れ替わっても、読んでいた段落を画面の真ん中に留める
  */
-// 選んで見る(```select): ボタンに今の項目の名前が出て、メニューで選ぶと中身が入れ替わり、選ばれていない項目は描かれない。
-// ボタンは上のバーの文書の切り替えと同じ部品(同じクラス・高さ)。チップで選ばれていない項目の中の要素へ移ると、その項目に切り替わって着く。
-// ライト・ダークで影がなく、狭い幅でもはみ出さない
-const checkSelect = async () => {
-  const fail = (m) => failures.push(`[選んで見る] ${m}`)
-  for (const [width, scheme] of [
-    [1280, "light"],
-    [375, "dark"],
-  ] as const) {
-    const ctx = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" })
-    const page = await ctx.newPage()
-    const at = `${width} ${scheme}`
+const checkStacked = async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  try {
     await page.goto(base + "select.html")
-    const sel = page.locator("main [data-block=select]")
-    await sel.waitFor({ timeout: 10000 })
-    const button = sel.locator("[data-pick-menu]")
-    const state = () =>
-      sel.evaluate((x) => ({
-        item: x.dataset.selectItem,
-        button: x.querySelector("[data-pick-menu]").textContent,
-        e2: !!document.querySelector('main [data-ref="E-2"]'),
-        f1: !!document.querySelector('main [data-ref="F-1"]'),
-        arch: !!x.querySelector('[data-block="arch"]'),
-      }))
-    let r = await state()
-    if (r.item !== "構成" || r.button !== "見本: 構成") fail(`${at}: 最初の項目が既定にならないか、ボタンに今の項目の名前が出ない(${r.item} / ${r.button})`)
-    if (r.e2 || r.f1 || !r.arch) fail(`${at}: 選ばれていない項目が描かれているか、選んだ項目が描かれない(${JSON.stringify(r)})`)
-    // 上のバーの文書の切り替えと同じ部品(狭い画面では上のバーの文書のボタンは隠れないので、どの幅でも比べる)
-    // 影はずらすかぼかすもの(枠線の代わりの 0 0 0 1px の輪は影ではない。layout の確かめと同じ見方)
-    const shadowed = (v) =>
-      v.split(/,(?![^(]*\))/).some((x) => {
-        const m = x.replace(/^.*\)\s*/, "").match(/^(-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/)
-        return m && !/rgba\(.*, 0\)/.test(x) && (+m[1] !== 0 || +m[2] !== 0 || +m[3] !== 0)
-      })
-    const look = (l) =>
-      l.evaluate((b) => ({ cls: b.className, h: Math.round(b.getBoundingClientRect().height), font: getComputedStyle(b).fontSize, shadow: getComputedStyle(b).boxShadow }))
-    const top = page.locator("header [data-pick-menu]")
-    if (!(await top.count())) fail(`${at}: 上のバーに文書の切り替えのボタンがない(見比べられない)`)
-    else {
-      const [a, b] = [await look(button), await look(top)]
-      if (a.cls !== b.cls || a.font !== b.font || (width > 400 && a.h !== b.h)) fail(`${at}: 選ぶボタンが上のバーの文書のボタンと違う(${JSON.stringify(a)} / ${JSON.stringify(b)})`)
-    }
-    if (shadowed((await look(button)).shadow)) fail(`${at}: 選ぶボタンに影がある`)
-    // メニューで選ぶと中身が入れ替わる。メニューにも影がない
-    await button.click()
-    const menu = page.locator("[data-slot=dropdown-menu-content]")
-    await menu.waitFor()
-    const menuShadow = await menu.evaluate((m) => getComputedStyle(m).boxShadow)
-    if (shadowed(menuShadow)) fail(`${at}: 選ぶメニューに影がある(${menuShadow})`)
-    await page.getByRole("menuitem", { name: "API" }).click()
-    await until(async () => (await state()).item === "API", 5000)
-    r = await state()
-    if (r.item !== "API" || r.button !== "見本: API" || !r.e2 || r.arch) fail(`${at}: メニューで選んでも中身が入れ替わらない(${JSON.stringify(r)})`)
-    // API の経路やグラフの読み上げ用の表で文書全体に横スクロールを作らない。
-    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail(`${at}: 本文が画面より横に広い`)
-    // 画面中央が後続の段落にあるときも、長い項目へ切り替えるときはボタンを動かさない。
-    await button.click()
-    await page.getByRole("menuitem", { name: "説明" }).click()
-    await button.evaluate((b) => {
-      const main = b.closest("main")
-      const box = main.scrollHeight > main.clientHeight ? main : document.scrollingElement
-      box.scrollTop += b.getBoundingClientRect().top - 120
-    })
-    await settled(page)
-    const before = await button.boundingBox()
-    await button.click()
-    await page.getByRole("menuitem", { name: "API" }).click()
-    await settled(page)
-    if ((await state()).item !== "API") fail(`${at}: 説明からAPIに戻らない`)
-    const after = await button.boundingBox()
-    if (Math.abs(after.y - before.y) > 1) fail(`${at}: 切り替えでボタンの位置が動く(${before.y} → ${after.y})`)
-    // チップで選ばれていない項目の中の手順図へ移ると、その項目に切り替わって着く
-    await page.locator("main article button[data-copy='F-1']").first().click()
-    await until(async () => (await state()).f1 && (await page.evaluate(() => !!document.querySelector('main [data-ref="F-1"][data-landed]'))), 8000)
-    r = await state()
-    if (r.item !== "手順" || !r.f1) fail(`${at}: チップで選ばれていない項目の手順図へ移っても、項目が切り替わらない(${JSON.stringify(r)})`)
-    else if (!(await page.evaluate(() => !!document.querySelector('main [data-ref="F-1"][data-landed]')))) fail(`${at}: 切り替えた項目の手順図に着かない`)
-    // 狭い幅でもはみ出さない(ボタンの文字は折り返し、項目の中身は本文の列に収まる)
-    const over = await sel.evaluate((x) => {
-      const col = x.closest("article").getBoundingClientRect()
-      return [...x.querySelectorAll("[data-pick-menu], [data-block]")].filter((e) => e.getBoundingClientRect().right > col.right + 1).map((e) => e.dataset.block ?? "button")
-    })
-    if (over.length) fail(`${at}: 選んで見るが本文の列からはみ出す(${over.join("・")})`)
-    await ctx.close()
+    const items = page.locator("main article section[data-example]")
+    await items.first().waitFor()
+    const labels = await items.evaluateAll((nodes) => nodes.map((n) => n.querySelector("h2")?.textContent))
+    if (labels.join() !== "構成,API,手順,説明" || (await page.locator("main [data-pick-menu],main [data-select-count]").count())) failures.push("見本が縦に並ばない")
+  } finally {
+    await page.close()
   }
 }
 
@@ -9164,7 +9078,6 @@ const allJobs: SmokeJob[] = [
           checkRuledTables,
           checkCompareCode,
           checkErrorRows,
-          checkRoutes,
           checkTableCards,
           checkLineCharts,
           checkPieLeaders,
@@ -9187,7 +9100,7 @@ const allJobs: SmokeJob[] = [
     catalogHtml,
   ],
   ["文書と手順", () => checkFrame("top", null, "light", [upload, ...fixtures("ratelimit", "incident")]), smokeHtml],
-  ["選んで見る", checkSelect],
+  ["見本の縦並び", checkStacked],
   ["HTML で保存", () => checkHtmlSave({ browser, base, dir, root, failures, until, cliAny }), smokeHtml],
   ["orient", checkOrient],
   ["runbook", withClipboard(checkRunbook)],

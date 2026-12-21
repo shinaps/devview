@@ -6,7 +6,7 @@ export type GuideResult = (GuideItem | GuidePage) & { example?: string }
 const normalize = (text: string) => searchText(text).trim()
 
 // 見本名が検索語に合うときは、一覧の縮図と開いた先を同じ見本にする。
-// 「選んで見る」が単独の場合だけが対象。複数の部品で構成する本文やレシピは分割しない。
+// 見本のまとまりが単独の場合だけが対象。複数の部品で構成する本文やレシピは分割しない。
 function examplesOf(entry: GuideItem | GuidePage): { name: string; text: string; hit: GuideResult }[] {
   if ("title" in entry) {
     const block = entry.sections?.find((b) => b.type === "tabs")
@@ -86,10 +86,10 @@ export function guideSearch(guide: Pick<Guide, "pages" | "items">) {
 }
 
 export function previewSource(item: GuideItem) {
-  // 一覧では切り替え操作そのものを示す見本だけにメニューを残す。
+  // 一覧の縮図は先頭の見本だけを描く。
   const [first, second] = parseDoc(item.body)
   if (first?.type === "select" && first.overview) return item.body.replace(/^overview\s*$/m, "")
-  return first?.type === "select" && !first.presentation && first.items.length > 1 && !item.keepMenu
+  return first?.type === "select" && !first.presentation && first.items.length > 1
     ? item.body
         .split("\n")
         .slice(first.items[0].line, first.items[1].line - 1)

@@ -5,7 +5,7 @@ import { buildModel, type Model } from "./model.ts"
 
 /*
  * 画像にできる図(本文の [data-figure-part])を、描かずに文書のデータから求める。devview image --list は Chrome を起動せずにこれで一覧を出し、
- * 図1枚の書き出しは、図のあるページと選んで見る部品の項目だけを開く。図の判定・題・名前の付け方は、本文の部品の包み(doc/Doc.tsx の Part)と
+ * 図1枚の書き出しは、図のあるページと各見本の項目だけを開く。図の判定・題・名前の付け方は、本文の部品の包み(doc/Doc.tsx の Part)と
  * 画像の名前(lib/capture の captureParts)もここを使う。ブロックを描く順と部品の対応は doc/Doc.tsx の Block と同じにする
  * (ずれると一覧と画面の図が食い違う。smoke が画面の list() と突き合わせて確かめる)
  */
@@ -47,7 +47,7 @@ export const figureDoc = (id: string, page: string) => (page ? `${id}.${page}` :
 type Named = { ids: string[]; title: string; heading: string; item: string; block: string }
 /**
  * 図の名前(同じ名前が続くときの番号は付けない)。1つの要素の部品はその題、いくつもの要素を並べた部品(構成図など)は前の見出し。
- * なければ要素の ID、部品の種類。選んで見る部品の項目の中の図は、項目の名前を後ろに付ける
+ * なければ要素の ID、部品の種類。各見本の項目の中の図は、項目の名前を後ろに付ける
  */
 export function figureBase(doc: string, p: Named): string {
   const name = p.ids.length > 1 ? p.heading || p.title : p.title
@@ -186,6 +186,7 @@ export function figureParts(model: Model, choose: ReadonlyMap<number, number> = 
       case "embed":
         return embeds(planOf(b), pick, item)
       case "select": {
+        if (!b.presentation) return b.items.forEach((x) => x.parts.forEach((y) => walk(y, planOf, pick, x.name)))
         // 一番外の select だけを選べる(中の select は外の項目と一緒に入れ替わり、最初の項目のまま)
         const outer = !pick
         const n = outer ? selects.push(b.items.length) - 1 : -1

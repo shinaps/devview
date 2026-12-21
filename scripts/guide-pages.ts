@@ -250,7 +250,6 @@ export function officialSite(items: GuideItem[]): Guide {
     pages: guidePages(items),
     items: items.map((i) => ({
       ...i,
-      keepMenu: i.key === "select",
       related: ["flow", "gantt"].includes(i.key) ? { to: "architecture", example: "段階の図", title: "段階の図" } : undefined,
     })),
   }

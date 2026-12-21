@@ -144,11 +144,16 @@ export async function checkRuledTables({ failures }, page) {
       const api = id.startsWith("E-")
       const tables = c.querySelectorAll("[data-field-table]")
       for (const t of tables) {
+        for (const code of t.querySelectorAll("[data-code]")) {
+          const cell = code.closest("td").getBoundingClientRect()
+          const rect = code.getBoundingClientRect()
+          if (rect.left < cell.left - 1 || rect.right > cell.right + 1) out.push(id + ": コード例が説明欄からはみ出す")
+        }
         if (api) {
           const section = t.closest("[data-api-section]")
           if (!section) out.push(id + ": 項目が見出しと分かれている")
           const tr = t.getBoundingClientRect()
-          for (const code of c.querySelectorAll("[data-code]")) {
+          for (const code of c.querySelectorAll("[data-api-section] > [data-code]")) {
             const rect = code.getBoundingClientRect()
             if (rect.left < tr.right - 1 && rect.top < tr.bottom - 1 && rect.bottom > tr.top + 1) out.push(id + ": JSON 例が仕様と重なる")
             if (section?.contains(code) && rect.left >= tr.right && Math.abs(rect.top - section.getBoundingClientRect().top) > 1) out.push(id + ": 仕様と例の上端がずれる")
@@ -248,7 +253,7 @@ export async function checkErrorRows({ failures }, page) {
           if (getComputedStyle(code).color === red) out.push(`${(c as HTMLElement).dataset.ref}: 消したエラーの数字が赤い(削除の赤と見分けられない)`)
         }
       }
-      // 色の地の行の faint(任意・省略あり・NULL・→・└)は faint のままにしない
+      // 色の地の行の faint(Required・Optional・null・→・└)は faint のままにしない
       const faint = getComputedStyle(document.documentElement).getPropertyValue("--color-faint").trim()
       const p = document.createElement("span")
       p.style.color = faint
@@ -262,30 +267,6 @@ export async function checkErrorRows({ failures }, page) {
   })
   if (!r.rows) fail("API のエラーの行がない(確かめられない)")
   for (const m of [...new Set(r.out)]) fail(m)
-}
-
-/** イベントのカードは同じ部品のチップを2回出さず、経路は左の列の見出しの右に並べる */
-export async function checkRoutes({ failures }, page) {
-  const fail = (m) => failures.push(`[データ ${page.viewportSize().width}] ${m}`)
-  const r = await page.evaluate(() => {
-    const out = []
-    const events = window
-      .__section("api-2")
-      .flatMap((e) => [...e.querySelectorAll("[data-ref^='E-']")])
-      .filter((x) => x.querySelector("[data-event-route]"))
-    for (const card of events) {
-      const pub = (card.querySelector("[data-publisher]") as HTMLElement)?.dataset.publisher
-      const inHead = [...card.firstElementChild.querySelectorAll("[data-copy]")].map((x) => (x as HTMLElement).dataset.copy)
-      if (inHead.includes(pub)) out.push(`${(card as HTMLElement).dataset.ref}: 発行する部品のチップが見出しと経路の2回出る`)
-      const head = card.querySelector("[data-event-route]").closest(".grid")?.firstElementChild?.textContent
-      if (head !== "経路") out.push(`${(card as HTMLElement).dataset.ref}: イベントの経路に左の列の見出し「経路」がない(${head})`)
-      if (/発行|受ける/.test(card.querySelector("[data-event-route]").textContent))
-        out.push(`${(card as HTMLElement).dataset.ref}: 経路の矢印の間に「発行」「受ける」の見出しが挟まる`)
-    }
-    return { out, count: events.length }
-  })
-  if (!r.count) fail("イベントの経路がない(確かめられない)")
-  for (const m of r.out) fail(m)
 }
 
 /**

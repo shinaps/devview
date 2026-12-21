@@ -23,7 +23,7 @@
       ],
       "request": [{ "name": "role", "type": "\"owner\" | \"admin\" | \"member\"", "required": true }],
       "requestExample": {"role": "member"},
-      "response": { "example": {"role": "member"}, "status": "200", "fields": [{ "name": "role", "type": "string" }] }
+      "response": { "example": {"role": "member"}, "status": "200", "fields": [{ "name": "role", "required": true, "type": "string" }] }
     }
   ],
   "data": {

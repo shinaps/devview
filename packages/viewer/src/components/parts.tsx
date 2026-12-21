@@ -1866,7 +1866,7 @@ function RefSummaryBody({ id }: { id: string }) {
               <MiniFields fields={e.fields} />
             </MiniSection>
           )}
-          {e.response && e.response.fields.length > 0 && (
+          {e.response?.union ? (
             <MiniSection
               icon={ArrowUpFromLine}
               label={
@@ -1875,8 +1875,24 @@ function RefSummaryBody({ id }: { id: string }) {
                 </>
               }
             >
-              <MiniFields fields={e.response.fields} />
+              <code className="wrap-anywhere">
+                {e.response.union.discriminator} = {e.response.union.variants.map((v) => JSON.stringify(v.value)).join(" | ")}
+              </code>
             </MiniSection>
+          ) : (
+            e.response &&
+            e.response.fields.length > 0 && (
+              <MiniSection
+                icon={ArrowUpFromLine}
+                label={
+                  <>
+                    返す <code>{e.response.status}</code>
+                  </>
+                }
+              >
+                <MiniFields fields={e.response.fields} />
+              </MiniSection>
+            )
           )}
         </>
       )

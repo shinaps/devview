@@ -178,16 +178,18 @@
       ],
       "requestExample": {"orderId": "ord_42", "amount": 1800, "paymentMethod": "card"},
       "response": {
-        "example": {"paymentId": "pay_42", "status": "paid"},
+        "example": {"paymentId": "pay_42", "status": "authorized"},
         "status": "200",
         "fields": [
           {
             "name": "paymentId",
+            "required": true,
             "type": "string",
             "desc": "支払いの ID。"
           },
           {
             "name": "status",
+            "required": true,
             "type": "string",
             "desc": "authorized か declined。"
           }
@@ -211,7 +213,7 @@
       "method": "event",
       "path": "order.shipped",
       "component": "orders",
-      "summary": "出荷したら売上を確定する。",
+      "summary": "orders が出荷を通知し、pay-worker が売上を確定する。",
       "consumers": [
         "pay-worker"
       ],

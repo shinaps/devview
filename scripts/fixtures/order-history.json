@@ -31,18 +31,18 @@
       "change": "modified",
       "calls": [{ "from": "web", "to": "api", "label": "呼ぶ" }, { "to": "db", "label": "注文と明細を読む" }],
       "request": [
-        { "name": "page", "in": "query", "type": "integer", "desc": "ページ番号。", "change": "removed" },
-        { "name": "cursor", "in": "query", "type": "string", "desc": "前の応答の next_cursor。", "change": "new" },
-        { "name": "limit", "in": "query", "type": "integer", "desc": "件数。" }
+        { "name": "page", "required": false, "in": "query", "type": "integer", "desc": "ページ番号。", "change": "removed" },
+        { "name": "cursor", "required": false, "in": "query", "type": "string", "desc": "前の応答の next_cursor。", "change": "new" },
+        { "name": "limit", "required": false, "in": "query", "type": "integer", "desc": "件数。" }
       ],
       "requestNoBody": true,
       "response": {
-        "example": {"orders": [{"id": "ord_42"}], "next_cursor": "ord_42"},
+        "example": {"orders": [{"id": 42}], "next_cursor": "ord_42"},
         "status": "200",
         "fields": [
           { "name": "orders", "type": "Order[]", "required": true, "fields": [{ "name": "id", "type": "integer", "required": true }] },
-          { "name": "next_cursor", "type": "string", "null": true, "desc": "続きがなければ null。", "change": "new" },
-          { "name": "total_pages", "type": "integer", "desc": "COUNT(*) が重いので廃止。", "change": "removed" }
+          { "name": "next_cursor", "required": true, "type": "string", "null": true, "desc": "続きがなければ null。", "change": "new" },
+          { "name": "total_pages", "required": false, "type": "integer", "desc": "COUNT(*) が重いので廃止。", "change": "removed" }
         ]
       },
       "errors": [

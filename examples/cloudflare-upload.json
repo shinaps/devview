@@ -343,6 +343,7 @@
       "request": [
         {
           "name": "cursor",
+          "required": false,
           "in": "query",
           "type": "string",
           "desc": "前のページの続き。"
@@ -382,6 +383,7 @@
           },
           {
             "name": "next",
+            "required": false,
             "type": "string",
             "desc": "続きがなければ省略。"
           }

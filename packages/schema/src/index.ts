@@ -1,3 +1,5 @@
+import { ResponseUnion, unionType } from "./responseUnion.ts"
+export * from "./responseUnion.ts"
 export * from "./site.js"
 import { layout, parseSite } from "./site.js"
 import { z } from "zod"
@@ -525,6 +527,27 @@ export const Flow = z.object({
 })
 
 const FieldIn = z.enum(["path", "query", "body", "header"])
+// 説明欄には単独で読める部品だけを許可する。カードの再帰参照やコードの実行は本文に限る。
+const FieldDetails = doc(
+  Text.superRefine((source, ctx) => {
+    const blocks = parseDoc(source)
+    const error = (message: string) => ctx.addIssue({ code: "custom", message })
+    if (!blocks.length) error("補足を記入するか details を省いてください")
+    for (const b of blocks) {
+      if (b.unclosed) error("補足のコードまたは部品の囲みを閉じてください")
+      else if (b.type === "md") {
+        if (docImages([b]).length || chipRefs(b).length) error("補足の画像や [[ID]] 参照は本文に移してください")
+      } else if (b.type === "code" && !liveFence(b.lang)) {
+        if (!b.text.trim()) error("補足のコードを記入してください")
+      } else if (b.type === "tree" || b.type === "stats") {
+        if (!b.items.length) error(`${b.type} の中に表示する項目を書いてください`)
+        if (b.type === "stats" && b.items.some((x) => !x.value || !x.label || x.badTone)) error("指標には値と説明を書き、色は good・bad・warn から選んでください")
+      } else error("補足には Markdown、コード例、tree、stats を使い、その他の部品は本文に置いてください")
+    }
+  }).optional(),
+  "説明欄に添える Markdown。コード例・ファイルツリー・指標のカードも置ける",
+)
+
 /**
  * API の入出力の項目。オブジェクトや配列の要素の中身は fields に入れ子で書く
  * (名前に [] や「a / b」を付けて1行にまとめない)。配列であることは type(例: Story[])で示す。
@@ -533,9 +556,10 @@ export const Field = z.object({
   name: Text,
   in: doc(FieldIn.optional(), "`path` / `query` / `header` / `body` 既定"),
   type: Text,
-  required: z.boolean().optional(),
+  required: doc(z.boolean(), "項目の省略可否。必ず含めるなら true (Required)、省略できるなら false (Optional)。null の許可とは別に指定する"),
   null: doc(z.boolean().optional(), "null を返す・受けるなら true"),
   desc: Text.default(""),
+  details: FieldDetails,
   change: Change.optional(),
   // 列(Column)の before・renamedFrom と同じ書き方にする。型の変更や改名を、説明文や「削除」と「新規」の2行に分けずに書けるように
   before: doc(
@@ -565,7 +589,7 @@ export const Endpoint = z.object({
   path: doc(Text, "REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)。`event` はトピック(例: `order.created`)"),
   component: doc(Id, "API を持つコンポーネント。`event` は発行するコンポーネント"),
   // イベントは「受ける」側がいて初めて読める(subscription で書くと、発行する側が購読しているように読める)
-  consumers: doc(z.array(CompId).default([]), "`event` だけ: 受けるコンポーネント id の並び。カードに「発行 A → トピック → 受ける B・C」と出す"),
+  consumers: doc(z.array(CompId).default([]), "`event` だけ: 受けるコンポーネント id の並び"),
   key: doc(Text.optional(), "`event` だけ: 順序や振り分けのキー(Kafka のキーなど。例: `order_id`)"),
   payloadExample: doc(z.json().optional(), "`event` だけ: 発行するペイロードの JSON 例。必須項目を含める"),
   fields: doc(z.array(Field).default([]), "`event` だけ: ペイロードの項目。書き方は request と同じ"),
@@ -590,8 +614,16 @@ export const Endpoint = z.object({
   requestExample: doc(z.json().optional(), "リクエスト本文の JSON 例。実データや認証情報は入れない"),
   // event には返すものがないので省ける。それ以外で省いたものは check が知らせる
   response: doc(
-    z.object({ status: Text, noBody: z.literal(true).optional(), example: z.json().optional(), fields: z.array(Field).default([]) }).optional(),
-    "返すもの。`event` 以外は status と example を書く。本文なしなら example の代わりに noBody: true",
+    z
+      .object({
+        status: Text,
+        union: doc(ResponseUnion.optional(), "判別キーで形が変わる本文。分岐ごとに項目と例を指定"),
+        noBody: z.literal(true).optional(),
+        example: z.json().optional(),
+        fields: z.array(Field).default([]),
+      })
+      .optional(),
+    "返すもの。`event` 以外は status と example（分岐があれば union）を書く。本文なしなら example の代わりに noBody: true",
   ),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
@@ -623,6 +655,7 @@ export const Column = z.object({
   ref: doc(Text.optional(), "外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く"),
   null: doc(z.boolean().optional(), "NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く"),
   desc: Text.default(""),
+  details: FieldDetails,
   // 状態の列(status など)の値を説明文に埋めると、状態遷移図の状態と食い違っても誰も気づけない。値を並べて書かせ、check が図と照らす
   values: doc(
     z.array(Text).optional(),
@@ -929,7 +962,7 @@ export function viewTables(spec: Spec, view: View, issues?: ViewIssue[]): Table[
       .filter((t) => t.change !== "removed")
       .map(({ change: _c, replacedBy: _r, ...t }) => ({
         ...t,
-        columns: t.columns.filter((c) => c.change !== "removed").map(({ change: _a, before: _b, renamedFrom: _n, ...c }) => ({ ...c, desc: "" })),
+        columns: t.columns.filter((c) => c.change !== "removed").map(({ change: _a, before: _b, renamedFrom: _n, details: _d, ...c }) => ({ ...c, desc: "" })),
         indexes: t.indexes.filter((x) => x.change !== "removed").map(({ change: _a, before: _b, ...x }) => x),
       }))
   }
@@ -974,7 +1007,7 @@ export function viewTables(spec: Spec, view: View, issues?: ViewIssue[]): Table[
         const was = next.columns[i]
         if (dc.change === "new") report(`${cp}.change`, `${d.name}.${dc.name} は元の図 ${baseId} にもあります。変えるなら modified、消すなら removed にしてください`)
         if (dc.change === "removed") {
-          next.columns[i] = { ...was, change: "removed", desc: dc.desc ?? "" }
+          next.columns[i] = { ...was, change: "removed", desc: dc.desc ?? "", details: dc.details }
           return
         }
         // ref に空の文字を書けば、外部キーを外す
@@ -992,6 +1025,7 @@ export function viewTables(spec: Spec, view: View, issues?: ViewIssue[]): Table[
           ...now,
           name: dc.name,
           desc: dc.desc ?? "",
+          details: dc.details,
           change,
           before: dc.before ?? (change === "modified" && Object.keys(before).length ? before : undefined),
           renamedFrom: renamed ? from : undefined,
@@ -1250,8 +1284,8 @@ export function specCodes(spec: Spec, blocks = specBlocks(spec)) {
  * - ```stats``` + 「値 | 説明 | 補足 | good/bad/warn」の行 : 数値の強調
  * - ```compare 変更前 | 変更後``` + 左右の中身を --- の行で区切る : 前後の比較。左右の中身は文書と同じ読み方で、trace・chart などの囲みも置ける
  *   (囲みを入れるときは、外側を ```` のように長くする)
- * - ```select 題``` + 「--- 項目の名前」の行で項目に分ける : 選んで見る。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く。
- *   項目の中身は文書と同じ読み方(devview の囲み・グラフなども置ける)。最初の項目が既定
+ * - ```select 題``` + 「--- 項目の名前」の行で項目に分ける : 項目の縦並び。すべての項目を見出し付きで上から順に描く。
+ *   項目の中身は文書と同じ読み方(devview の囲み・グラフなども置ける)。
  * - ```gantt```・```journey```・```gitgraph``` : 時間とレーンの図(書き方と組み立ては lanes.ts)
  * - ```image``` + 1行目に ![説明](パス)、続く「x y | 注釈」か「x y 幅 高さ | 注釈」の行(| の前に 新規・変更・問題 を書くとその色) : 注釈の吹き出しを付けた画像(字下げした行は上の注釈の続きで、吹き出しの中で改行する)
  * 囲みの中身は、devview のブロックでは使わない。ほかの言語の囲みは、ふつうのコードとして出す
@@ -1296,7 +1330,7 @@ export type DocBlock = (
   unclosed?: true
 }
 export type StateEdge = { from: string; to: string; label: string }
-/** 選んで見るの項目1つ。name は選ぶボタンとメニューに出す名前、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
+/** 見本・スライド・比較一覧の項目1つ。name は表示名、parts は中身(文書と同じ読み方)、line は「--- 名前」の行 */
 const slideLayouts = ["cover", "media", "compare", "stack", "focus", "feature", "quote"] as const
 export type SelectItem = {
   name: string
@@ -1703,7 +1737,7 @@ const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
   er: "ER図",
   figure: "図",
   compare: "前後の比較",
-  select: "選んで見る",
+  select: "項目の縦並び",
   "image-notes": "画像",
 }
 type RepeatUnit = { kind: "prose" | "list" | "part" | "stop"; text: string; line: number; name?: string; entries?: string[] }
@@ -1785,7 +1819,7 @@ export function partRepeats(
   limit = { share: REPEAT_SHARE, entries: REPEAT_ENTRIES },
 ): { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] {
   const out: { line: number; end: number; what: string; side: "前" | "後"; part: string; share: number; entries: number }[] = []
-  // 前後の比較の左右・選んで見るの項目の文は、それぞれの中で隣り合いを見る
+  // 前後の比較の左右・見本・スライド・比較一覧の項目の文は、それぞれの中で隣り合いを見る
   const seqs: DocBlock[][] = [blocks]
   for (const b of allBlocks(blocks)) {
     if (b.type === "compare") seqs.push(...b.parts)
@@ -2099,8 +2133,31 @@ export function diffSides(diff: string): [old: string[], now: string[]] {
  */
 export const highlightedCodes = (spec: Spec, blocks = specBlocks(spec)): { path: string; text: string }[] => {
   const sides = (code: { path: string; diff?: string }) => (code.diff ? diffSides(code.diff).map((side) => ({ path: code.path, text: side.join("\n") })) : [])
+  // 本文にない言語でも、説明欄だけで使う文法を配信・書き出しの対象に含める。
+  const details: DocBlock[] = []
+  const collect = (fields: (Field | Column)[]) => {
+    for (const f of fields) {
+      if (f.details) details.push(...parseDoc(f.details))
+      if (f.fields) collect(f.fields)
+    }
+  }
+  for (const e of spec.endpoints) {
+    collect(e.request)
+    collect(e.fields)
+    if (e.response) collect(e.response.fields)
+    for (const error of e.errors) collect(error.headers)
+  }
+  for (const table of spec.data.tables) collect(table.columns)
   return [
-    ...allBlocks(blocks).flatMap((b) => (b.type === "diff" ? sides(b.code) : b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
+    ...spec.endpoints.flatMap(({ response }) =>
+      response?.union
+        ? [
+            { path: fencePath("ts"), text: unionType(response.union) },
+            ...response.union.variants.map((v) => ({ path: fencePath("json"), text: JSON.stringify(v.example, null, 2) })),
+          ]
+        : [],
+    ),
+    ...allBlocks([...blocks, ...details]).flatMap((b) => (b.type === "diff" ? sides(b.code) : b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
     ...[...(spec.review?.focus ?? []), ...(spec.review?.items ?? [])].flatMap((r) => r.code.flatMap(sides)),
   ]
 }
@@ -2136,7 +2193,7 @@ function compareSplit(body: string[]): number {
   return -1
 }
 
-/** 選んで見るの項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
+/** 見本・スライド・比較一覧の項目の区切りの行「--- 名前」。名前のない --- は区切りにしない(中に置いた前後の比較や地の文の区切りの線を壊さないように) */
 const SELECT_ITEM = /^-{3,}\s+(\S.*?)\s*$/
 
 /**
@@ -2344,7 +2401,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
   return out
 }
 
-/** 文書のブロックと、前後の比較の左右・選んで見るの項目の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
+/** 文書のブロックと、前後の比較の左右・見本・スライド・比較一覧の項目の中に置いたブロック(中の囲みも、文書に直接置いたものと同じに確かめ、同じに数える) */
 export const allBlocks = (blocks: DocBlock[]): DocBlock[] =>
   blocks.flatMap((b) => (b.type === "compare" ? [b, ...allBlocks(b.parts.flat())] : b.type === "select" ? [b, ...allBlocks(b.items.flatMap((x) => x.parts))] : [b]))
 /**
@@ -3500,6 +3557,9 @@ export function validate(raw: unknown): Validation {
     need(!!e.path.trim(), `endpoints.${i}.path`, "API のパス、手続き名かトピックを書いてください")
     need(comps.has(e.component), `endpoints.${i}.component`, noComp(e.component, "component"))
     e.consumers.forEach((c, j) => need(comps.has(c), `endpoints.${i}.consumers.${j}`, noComp(c, "consumers")))
+    e.request.forEach((field, j) => {
+      if (field.in === "path") need(field.required, `endpoints.${i}.request.${j}.required`, "パスの項目は required を true にしてください")
+    })
     // JSON の null も本文。項目の省略から「本文なし」を推測しない。
     const checkBody = (fields: typeof e.request, example: unknown, none: boolean | undefined, key: "requestExample" | "response.example" | "payloadExample") => {
       const name = key === "payloadExample" ? "ペイロード" : key === "response.example" ? "レスポンス" : "リクエスト"
@@ -3522,7 +3582,10 @@ export function validate(raw: unknown): Validation {
     if (e.method === "event") {
       checkBody(e.fields, e.payloadExample, undefined, "payloadExample")
       if (!e.consumers.length)
-        errors.push({ path: `endpoints.${i}.consumers`, message: `${e.id} はイベントですが、受けるコンポーネント(consumers)がありません。カードに誰が受けるかが出ません` })
+        errors.push({
+          path: `endpoints.${i}.consumers`,
+          message: `${e.id} はイベントですが、受けるコンポーネント(consumers)がありません。consumers に受け手の ID を指定してください`,
+        })
       if (e.request.length || e.response || e.requestExample !== undefined || e.requestNoBody)
         errors.push({ path: `endpoints.${i}`, message: `${e.id} はイベントです。ペイロードは request・response ではなく fields に書いてください` })
     } else {
@@ -3536,7 +3599,13 @@ export function validate(raw: unknown): Validation {
         need(!!e.response.status.trim(), `endpoints.${i}.response.status`, "レスポンスのステータスを指定してください")
         if (/^(204|205|304)(?:\s|$)/.test(e.response.status))
           need(!!e.response.noBody, `endpoints.${i}.response.noBody`, "本文を返さないステータスには noBody: true を指定してください")
-        checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
+        if (e.response.union) {
+          need(
+            !e.response.noBody && e.response.example === undefined && !e.response.fields.length,
+            `endpoints.${i}.response.union`,
+            "union の項目と例は common と variants に書き、response.fields・example・noBody は外してください",
+          )
+        } else checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
       }
       need(e.payloadExample === undefined, `endpoints.${i}.payloadExample`, "payloadExample はイベントだけで使います")
       if (e.consumers.length || e.key || e.fields.length)
@@ -3548,7 +3617,7 @@ export function validate(raw: unknown): Validation {
       )
         warnings.push({
           path: `endpoints.${i}.method`,
-          message: `${e.id} はイベントの発行に見えます。method を event にし、受けるコンポーネントを consumers、ペイロードを fields に書くと、カードが「発行 → トピック → 受ける」で読めます(subscription は購読する API の書き方です)`,
+          message: `${e.id} はイベントの発行に見えます。method を event にし、受けるコンポーネントを consumers、ペイロードを fields に書いてください(subscription は購読する API の書き方です)`,
         })
     }
     e.calls.forEach((k, j) => {
@@ -3997,7 +4066,7 @@ export function validate(raw: unknown): Validation {
         b.type === "compare" && b.closedBy ? allBlocks(b.parts.flat()) : b.type === "select" && b.closedBy ? allBlocks(b.items.flatMap((x) => x.parts)) : [],
       ),
     )
-    // 選んで見るの項目の中に置いたブロック。選ばれていない項目は描かれないので、いつも出すもの(前提)や、選ぶボタンの入れ子は置かせない
+    // 見本・スライド・比較一覧の項目の中に置いたブロック。前提は本文の直下に置き、項目の入れ子を防ぐ
     const inSelect = new Set(allBlocks(blocks).flatMap((x) => (x.type === "select" ? allBlocks(x.items.flatMap((y) => y.parts)) : [])))
     // 画像の、ファイルを読まずにわかる誤り(ファイルがない・大きすぎるなどは、読み込む CLI が確かめる)
     for (const x of docImages(blocks)) {
@@ -4054,7 +4123,7 @@ export function validate(raw: unknown): Validation {
           message:
             b.type === "diff"
               ? "差分はそれだけで左右に並ぶので、```compare の中ではなく外に置いてください"
-              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較・選んで見る・試算は読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
+              : "```compare の左右は幅が半分なので、構成図・ER図・要素のカード・一覧・前後の比較・項目の縦並び・試算は読める大きさになりません。前後の比較の外の、前か後ろに置いてください(前後の比較の中に置けるのは文と、trace・chart・stats・states・tree・timeline・コードの囲みです)",
         })
       // 引けない [[ ]] は、ビューアで名前もアイコンもない警告色のチップになり、何を指したかったのか読めない
       const chipSeen = new Set<string>()
@@ -4310,11 +4379,11 @@ export function validate(raw: unknown): Validation {
           })
       }
       if (inSelect.has(b) && b.type === "select")
-        need(false, at, (b.presentation ?? "select") + " はほかの切り替えの中に置けません。deck・directory・select は入れ子にせず分けてください")
+        need(false, at, (b.presentation ?? "select") + " はほかの項目の中に置けません。deck・directory・select は入れ子にせず分けてください")
       if (inSelect.has(b) && b.type === "assumptions")
         warnings.push({
           path: at,
-          message: "前提は常に読めるように、切り替える項目の外に置いてください",
+          message: "前提は常に読めるように、項目の外に置いてください",
         })
       if (b.type === "select") {
         const kind = b.presentation ?? "select"

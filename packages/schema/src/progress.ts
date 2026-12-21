@@ -3,7 +3,7 @@ import { dayValue } from "./lanes.js"
 const states = ["確認待ち", "問題発生", "作業中", "未着手", "完了"] as const
 export type ProgressState = (typeof states)[number]
 type Update = { line: number; at: string; state: ProgressState; step: number; detail: string }
-type Issue = { id: string; title: string; owner: string; updates: Update[]; steps: string[]; line: number }
+type Issue = { id: string; title: string; owner: string; tag?: string; updates: Update[]; steps: string[]; line: number }
 
 export function parseProgress(body: string[], words: string[], line: number) {
   const issues: { path: string; message: string }[] = []
@@ -19,10 +19,12 @@ export function parseProgress(body: string[], words: string[], line: number) {
     const [at, label, detail, text] = parts
     if (at === "Issue") {
       item = undefined
-      if (parts.length !== 4 || !label || !detail || !text) return error(atLine, "Issue | ID | 題 | 担当 の順に書いてください")
+      const tag = parts[4]
+      if (parts.length > 5 || !label || !detail || !text || tag === "")
+        return error(atLine, "Issue | ID | 題 | 担当 の順に書き、分類するときだけ末尾に | ラベル を追加してください")
       if (ids.has(label)) return error(atLine, `${label} の履歴は同じ Issue にまとめてください`)
       ids.add(label)
-      item = { id: label, title: detail, owner: text, updates: [], steps: [], line: atLine }
+      item = { id: label, title: detail, owner: text, tag, updates: [], steps: [], line: atLine }
       items.push(item)
       return
     }

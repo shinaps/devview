@@ -48,7 +48,7 @@ function strings(x: unknown, out: string[]) {
  * 文書とデータに書いた https の外へのリンクのホスト(ビューアの外へのリンクと同じく URL の host で、ポートも含む)。
  * 文書の地の文は check と同じ見分け方(docLinks。画像と、画像を包んだリンクは入れない。ビューアもそれらを外へのリンクにしない)。
  * 図の部品(タイムライン・注釈など)の文はその中の文字列から探す。コードの囲みと差分はリンクにしないので見ない。
- * 前後の比較・選んで見るは、中のブロックを allBlocks が別に返すので、囲み自体は見ない
+ * 前後の比較・項目のまとまりは、中のブロックを allBlocks が別に返すので、囲み自体は見ない
  */
 export function linkHosts(specs: Spec[]): string[] {
   const hrefs: string[] = []

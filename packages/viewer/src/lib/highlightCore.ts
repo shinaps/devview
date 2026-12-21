@@ -25,6 +25,9 @@ const THEME = createCssVariablesTheme({
   },
 })
 
+// SQL は関数のない短い文でも、操作と列名を見分けられるようにする。
+THEME.tokenColors?.push({ scope: "source.sql keyword", settings: { foreground: "var(--color-code-fn)" } })
+
 /** 1行のトークン。色と字の形だけを持つ(Worker から受け取るときに、ほかの欄を写さない) */
 export type Token = { content: string; color?: string; fontStyle?: number }
 

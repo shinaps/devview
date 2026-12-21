@@ -23,15 +23,15 @@
         { "name": "amount", "type": "integer", "required": true, "desc": "金額(最小の通貨単位)", "change": "modified", "before": { "type": "string" } },
         { "name": "payment_method", "renamedFrom": "source", "type": "string", "required": true, "desc": "支払い手段の ID", "change": "modified" },
         { "name": "idempotency_key", "in": "header", "type": "string", "required": true, "desc": "同じ支払いを2度作らないためのキー", "change": "modified", "before": { "required": false } },
-        { "name": "description", "type": "string", "desc": "明細に出す文", "change": "removed" }
+        { "name": "description", "required": false, "type": "string", "desc": "明細に出す文", "change": "removed" }
       ],
       "requestExample": {"amount": 1800, "payment_method": "pm_42"},
       "response": {
         "example": {"id": "pay_42", "captured_at": "2026-12-08T09:00:00Z"},
         "status": "201",
         "fields": [
-          { "name": "id", "type": "string", "desc": "支払いの ID" },
-          { "name": "captured_at", "type": "string", "null": true, "desc": "売上を確定した時刻。確定前は null", "change": "modified", "before": { "null": false } }
+          { "name": "id", "required": true, "type": "string", "desc": "支払いの ID" },
+          { "name": "captured_at", "required": true, "type": "string", "null": true, "desc": "売上を確定した時刻。確定前は null", "change": "modified", "before": { "null": false } }
         ]
       }
     }

@@ -38,7 +38,7 @@ export function saveSchemaChecks(failures) {
   if (local(run("# x\n\n![画面](shot.png)"))) fail("文書のフォルダの中の画像を、手元のファイルへのリンクとして誤りにする")
 }
 
-/** 保存の確かめに使う文書(構成図のアイコン・画像・選んで見る部品・続きのページ)。publish した HTML とその文書のフォルダを返す */
+/** 保存の確かめに使う文書(構成図のアイコン・画像・スライド・続きのページ)。publish した HTML とその文書のフォルダを返す */
 function saveDoc(root, dir) {
   const d = join(dir, "savecase")
   mkdirSync(d, { recursive: true })
@@ -57,7 +57,7 @@ function saveDoc(root, dir) {
   )
   writeFileSync(
     join(d, "save.md"),
-    "# 保存の確かめ\n\n## 構成\n\n```devview components\n```\n\n![画面](shot@2x.png)\n\n## 選ぶ\n\n````select 見る所\n--- 一つ目\n一つ目の項目の文。\n--- 二つ目\n二つ目の項目の文。\n````\n\n[続き](save.more.md)\n",
+    "# 保存の確かめ\n\n## 構成\n\n```devview components\n```\n\n![画面](shot@2x.png)\n\n## 選ぶ\n\n````deck 見る所\n--- 一つ目\n一つ目の項目の文。\n--- 二つ目\n二つ目の項目の文。\n````\n\n[続き](save.more.md)\n",
   )
   writeFileSync(join(d, "save.more.md"), "# 続き\n\n続きのページの文。[戻る](save.md)\n")
   return d

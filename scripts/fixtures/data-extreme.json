@@ -53,6 +53,7 @@
     },
     {
      "name": "payment_method_fingerprint_v2",
+     "required": false,
      "renamedFrom": "legacy_payment_source_fingerprint",
      "type": "string",
      "desc": "支払い手段の指紋",
@@ -60,6 +61,7 @@
     },
     {
      "name": "metadata",
+     "required": false,
      "type": "Record<string, Array<{ key: string; value: string | number | null }>>",
      "desc": "任意の付帯情報",
      "change": "modified",
@@ -69,151 +71,181 @@
     },
     {
      "name": "line_item_00_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "0番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_01_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "1番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_02_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "2番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_03_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "3番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_04_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "4番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_05_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "5番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_06_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "6番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_07_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "7番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_08_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "8番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_09_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "9番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_10_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "10番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_11_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "11番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_12_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "12番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_13_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "13番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_14_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "14番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_15_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "15番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_16_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "16番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_17_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "17番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_18_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "18番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_19_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "19番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_20_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "20番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_21_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "21番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_22_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "22番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_23_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "23番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_24_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "24番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_25_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "25番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_26_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "26番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_27_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "27番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_28_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "28番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     },
     {
      "name": "line_item_29_amount_including_tax",
+     "required": false,
      "type": "integer",
      "desc": "29番目の明細の税込み金額(最小の通貨単位)。割引の前の金額"
     }
@@ -225,6 +257,7 @@
     "fields": [
      {
       "name": "updated_notification_preference_override_ids",
+      "required": true,
       "type": "Array<string>",
       "desc": "上書きした設定の ID"
      }

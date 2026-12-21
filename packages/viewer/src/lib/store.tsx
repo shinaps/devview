@@ -152,7 +152,7 @@ function UIProvider({ reader, children, restoreDocument }: { reader?: string; ch
   const move = useCallback((id: string) => {
     setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))
     const find = () => renderedRef(id)
-    // 行き先が選んで見るの選ばれていない項目の中なら、その項目に切り替えてから移る。
+    // 行き先がスライドや比較一覧の非表示の項目にあれば、その項目に切り替えてから移る。
     // 図(構成図など)の中の要素は配置を終えてから現れるので、現れるまで待つ(数秒で打ち切る)
     let left = find() || !revealRef(id) ? 0 : 180
     const look = () => {

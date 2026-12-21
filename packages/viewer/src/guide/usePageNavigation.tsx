@@ -257,7 +257,7 @@ export function usePageNavigation(heads: DocHeading[]) {
         {browsing ? (
           <Gallery items={visible} query={query} top={top} title={gallery?.title} divider={gallery?.divider} />
         ) : item && gallery ? (
-          <Detail guide={guide} gallery={gallery} item={item} example={place.example} />
+          <Detail guide={guide} gallery={gallery} item={item} />
         ) : (
           <Manual page={page} guide={guide} example={place.example} />
         )}

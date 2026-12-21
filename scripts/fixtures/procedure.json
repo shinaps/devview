@@ -20,7 +20,7 @@
       "auth": "ログイン",
       "request": [{ "name": "amount", "type": "number", "required": true, "desc": "金額(円)" }],
       "requestExample": {"amount": 1800},
-      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録した経費の ID" }] },
+      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "required": true, "type": "string", "desc": "登録した経費の ID" }] },
       "errors": [
         { "code": "UNAUTHORIZED", "desc": "ログインしていない" },
         { "code": "BAD_REQUEST", "desc": "金額が 0 以下" }
@@ -33,7 +33,7 @@
       "component": "api",
       "summary": "登録された経費を受け取り続ける。",
       "requestNoBody": true,
-      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "type": "string", "desc": "登録された経費の ID" }] }
+      "response": { "example": {"id": "expense_42"}, "status": "200", "fields": [{ "name": "id", "required": true, "type": "string", "desc": "登録された経費の ID" }] }
     },
     {
       "id": "E-3",

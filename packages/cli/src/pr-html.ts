@@ -39,7 +39,7 @@ ${prStyles}
       if (value.trim()) output.push(`<p>${escapeText(value)}</p>`)
     }
     if ((await article.locator("[data-select-count]").count()) !== (await article.locator(":scope > [data-select-count]").count()))
-      throw new Error("PR用の切り替えは本文直下の select・deck・directory だけに対応しています。")
+      throw new Error("PR用の切り替えは本文直下の deck・directory だけに対応しています。")
     // タブ内の見出しは表示中の項目に依存するため、本文直下だけ目次に載せる。
     const names = await parts.evaluateAll((nodes) => nodes.map((node) => (node.matches("h2,h3,h4") ? (node.getAttribute("data-heading-text") ?? node.textContent?.trim()) : null)))
     const headings: string[] = []
@@ -102,7 +102,7 @@ async function snapshot(part: import("playwright-core").Locator): Promise<string
   }
   if (!(await part.isVisible())) return ""
   if (await part.evaluate((el) => el.matches("[data-capture-live]:not([data-trace])") || !!el.querySelector("[data-capture-live]:not([data-trace])")))
-    throw new Error("PRでは操作デモを自動実行しません。確認済みの各状態の画像を select で並べてください。")
+    throw new Error("PRでは操作デモを自動実行しません。確認済みの各状態の画像を縦に並べてください。")
   if ((await part.getAttribute("data-block")) === "trace") {
     const breakdown = part.locator("[data-trace] [role=group] button").filter({ hasText: "内訳" })
     if ((await breakdown.count()) === 1) {

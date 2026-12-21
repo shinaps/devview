@@ -118,6 +118,7 @@
         "fields": [
           {
             "name": "id",
+            "required": true,
             "type": "string",
             "desc": "支払いの ID"
           }
@@ -161,6 +162,7 @@
         "fields": [
           {
             "name": "id",
+            "required": true,
             "type": "string",
             "desc": "返金の ID"
           }

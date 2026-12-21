@@ -101,7 +101,7 @@ const MESSAGE: Record<Result, () => string> = {
  * 文書の中のコード(```sh など)。右上に、いつも見えるコピーのボタンを置く(運用の手順では、コマンドを打ち写すと間違える)。
  * シェルのコードは、コマンドごとに左の印からも1つずつコピーできる。<…> の差し替える所は色で見せる
  */
-export function CodeFence({ lang, text, label, highlight }: { highlight?: [number, number]; lang: string; text: string; label?: ReactNode }) {
+export function CodeFence({ lang, text, label, highlight, compact }: { compact?: boolean; highlight?: [number, number]; lang: string; text: string; label?: ReactNode }) {
   const l = lang.toLowerCase()
   const { lines, busy } = useHighlight(text, fencePath(l))
   const raw = useMemo(() => text.split("\n"), [text])
@@ -143,7 +143,7 @@ export function CodeFence({ lang, text, label, highlight }: { highlight?: [numbe
   // コピーのボタンはコードの右上に、指を載せたとき(とキーボードで選んだとき)だけ出す
   const inCompare = useContext(InCompare)
   const inSlide = useContext(InSlide)
-  const wrap = inSlide || inCompare || label !== undefined || !!highlight
+  const wrap = compact || inSlide || inCompare || label !== undefined || !!highlight
 
   return (
     // 色が届くまでは配置中の印を付ける(表示の完了と画像は、色の付いた状態を待つ)
@@ -151,26 +151,32 @@ export function CodeFence({ lang, text, label, highlight }: { highlight?: [numbe
       data-code
       data-code-wrap={wrap || undefined}
       data-capture-busy={busy || undefined}
-      className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !inCompare && "border border-line")}
+      className={cn("group/code relative overflow-hidden rounded-lg bg-soft", !inCompare && !compact && "border border-line", compact && "rounded-md")}
     >
       {/* 比べる表の中ではコードの右上に重ね、指を載せたときだけ出す */}
       <div
         className={cn(
           "flex items-center justify-end gap-2",
-          inCompare
-            ? "absolute top-1 right-1 z-[1] rounded-md bg-soft opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 has-[[data-copy-status]:not(:empty)]:opacity-100"
-            : "min-h-9 border-b border-line py-1 pr-1 pl-3",
+          compact
+            ? "absolute top-0.5 right-0.5"
+            : inCompare
+              ? "absolute top-1 right-1 z-[1] rounded-md bg-soft opacity-0 group-hover/code:opacity-100 focus-within:opacity-100 has-[[data-copy-status]:not(:empty)]:opacity-100"
+              : "min-h-9 border-b border-line py-1 pr-1 pl-3",
         )}
       >
         {label && <span className="mr-auto text-xs font-medium">{label}</span>}
-        <span role="status" data-copy-status className={cn("text-sm", notice?.result === "ng" ? "text-err" : "text-muted-foreground")}>
+        <span
+          role="status"
+          data-copy-status
+          className={cn("text-sm", compact && (notice?.result === "ok" ? "sr-only" : "rounded bg-soft text-xs"), notice?.result === "ng" ? "text-err" : "text-muted-foreground")}
+        >
           {notice?.line === undefined && notice && MESSAGE[notice.result]()}
         </span>
         <Button
           variant="ghost"
           size="icon-sm"
           aria-label="コピー"
-          title="コピー"
+          title={compact && lang ? `コピー（${lang}）` : "コピー"}
           data-copy-code
           className="size-7 text-muted-foreground hover:text-ink print:hidden"
           onClick={() => void copy(whole, 0, raw.length - 1)}
@@ -178,8 +184,11 @@ export function CodeFence({ lang, text, label, highlight }: { highlight?: [numbe
           {notice?.result === "ok" && notice.line === undefined ? <Check aria-hidden="true" className="text-new" /> : <Copy aria-hidden="true" />}
         </Button>
       </div>
-      <pre className={cn("py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]", !wrap && "overflow-x-auto")}>
-        <code ref={code} className={cn("grid", shell ? (wrap ? "grid-cols-[2rem_minmax(0,1fr)]" : "grid-cols-[2rem_minmax(max-content,1fr)]") : "grid-cols-1 pl-4")}>
+      <pre className={cn("py-3 pr-4 font-mono text-xs leading-5 [font-variant-ligatures:none]", !wrap && "overflow-x-auto", compact && "py-1.5 pr-9 leading-[1.125rem]")}>
+        <code
+          ref={code}
+          className={cn("grid", shell ? (wrap ? "grid-cols-[2rem_minmax(0,1fr)]" : "grid-cols-[2rem_minmax(max-content,1fr)]") : "grid-cols-1 pl-4", compact && !shell && "pl-2.5")}
+        >
           {lines.map((tokens, k) => {
             const cmd = starts.get(k)
             const done = notice?.result === "ok" && notice.line === k

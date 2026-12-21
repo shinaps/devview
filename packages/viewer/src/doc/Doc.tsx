@@ -40,7 +40,6 @@ import { ExpandOverlay, FigureTools } from "../components/Expand"
 import { NoTools } from "../components/PartTools"
 import { useCaptureStage } from "../components/CaptureStage"
 import { ViewHost } from "../components/ViewModal"
-import { PickMenu } from "../components/PickMenu"
 import { onChoose, onReveal } from "../lib/select"
 import { ScopedSpec, useSpecData, useUI } from "../lib/store"
 import type { Model } from "../lib/model"
@@ -86,10 +85,8 @@ function DrawnChips({ ids }: { ids: string[] }) {
   )
 }
 
-type ExampleSelection = { stack: boolean; heading: string; initial?: string; pick: (name: string) => void }
-
 /** ガイドでも本文と同じブロック・カードの配置と操作を使う。文書が自動で足す節は見本に混ぜない。 */
-export function DocExample({ source, thumbnail = false, selection }: { source: string; thumbnail?: boolean; selection?: ExampleSelection }) {
+export function DocExample({ source, thumbnail = false }: { source: string; thumbnail?: boolean }) {
   const { model } = useSpecData()
   const blocks = useMemo(() => parseDoc(source), [source])
   const plan = useMemo(() => planDoc(model, blocks), [blocks, model])
@@ -98,24 +95,9 @@ export function DocExample({ source, thumbnail = false, selection }: { source: s
       <AnswerSession example key={source}>
         <article data-doc-id={model.spec.feature.id} className="min-w-0 text-base leading-[1.8] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
           <DocPlanCtx value={plan}>
-            {blocks.map((block, i) =>
-              blocks.length === 1 && block.type === "select" && selection && !block.presentation ? (
-                selection.stack ? (
-                  block.items.map((item, j) => (
-                    <section key={j} data-example={item.name} className="mt-10 border-t border-line pt-7 first:border-0 first:pt-0 [&>:last-child]:mb-0">
-                      <h2 className="mb-4 text-lg font-semibold">{item.name}</h2>
-                      {item.parts.map((part, k) => (
-                        <Block key={k} block={part} />
-                      ))}
-                    </section>
-                  ))
-                ) : (
-                  <SelectBlock key={i} block={block} selection={selection} />
-                )
-              ) : (
-                <Block key={i} block={block} />
-              ),
-            )}
+            {blocks.map((block, i) => (
+              <Block key={i} block={block} />
+            ))}
           </DocPlanCtx>
         </article>
         {!thumbnail && <ViewHost body={(v) => <ViewBody view={v} />} />}
@@ -587,20 +569,25 @@ function CalendarBlock({ data }: { data: CalendarData }) {
   )
 }
 
-/**
- * 選んで見る(```select 題)。同じ部品の変わり種や案A・案Bを同じ場所に置き、上のボタンで選んだ項目だけを描く
- * (選ばれていない項目は描かないので、図の配置は選んだときに初めて計算する)。
- * ボタンは上のバーの文書の切り替えと同じ部品(PickMenu)。通常の文書は最初の項目から、ガイドでは URL で指定した見本から開く。
- * 枠は付けない: 項目の中の部品がそれぞれの枠と図の操作(画像のコピー・保存・大きく見る)を持ち、操作は今選んでいる項目の部品に効く
- */
-function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type: "select" }>; selection?: ExampleSelection }) {
-  const { model } = useSpecData()
-  const [k, setK] = useState(() =>
-    Math.max(
-      0,
-      b.items.findIndex((item) => item.name === selection?.initial),
-    ),
+function SelectBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }> }) {
+  if (b.presentation) return <CollectionBlock block={b} />
+  return (
+    <>
+      {b.items.map((item, j) => (
+        <section key={j} data-example={item.name} data-select-item={item.name} className="mt-10 border-t border-line pt-7 first:border-0 first:pt-0 [&>:last-child]:mb-0">
+          <h2 className="mb-4 text-lg font-semibold">{item.name}</h2>
+          {item.parts.map((part, k) => (
+            <Block key={k} block={part} />
+          ))}
+        </section>
+      ))}
+    </>
   )
+}
+
+function CollectionBlock({ block: b }: { block: Extract<DocBlock, { type: "select" }> }) {
+  const { model } = useSpecData()
+  const [k, setK] = useState(0)
   const { planOf } = useContext(DocPlanCtx)
   const [reset, refresh] = useState(0)
   const refs = useMemo(() => b.items.map((x) => itemRefs(model, x.parts, planOf)), [b, model, planOf])
@@ -633,47 +620,20 @@ function SelectBlock({ block: b, selection }: { block: Extract<DocBlock, { type:
   }, [staged])
   const item = b.items[k] ?? b.items[0]
   if (!item) return null
-  if (b.presentation) {
-    const View = b.presentation === "deck" ? Deck : Directory
-    return (
-      <div ref={root} data-block={b.presentation} data-select-item={item.name} data-select-count={b.items.length} data-select-index={b.items.indexOf(item)} className="mt-7 mb-6">
-        <View
-          key={reset}
-          // 一覧は初期表示だけ。文中リンクや画像保存でページを指定されたら、その1枚を描く。
-          data={reset && b.overview ? { ...b, overview: false } : b}
-          index={b.items.indexOf(item)}
-          pick={(i) => {
-            keepTop(root.current)
-            setK(i)
-          }}
-          render={(x) => <Block block={x} />}
-        />
-      </div>
-    )
-  }
+  const View = b.presentation === "deck" ? Deck : Directory
   return (
-    // data-select-count・data-select-index は、devview image が項目を順に選んで図を集めるのに使う(lib/capture)
-    <div ref={root} data-block="select" data-select-item={item.name} data-select-count={b.items.length} data-select-index={k} className="mt-7 mb-6">
-      {/* ghost のボタンの文字を本文の左端にそろえる(ボタンの内側の余白の分だけ左へ出す) */}
-      <div className="-ml-2.5 flex">
-        <PickMenu
-          label={b.title ? `${b.title}を選ぶ` : "見る項目を選ぶ"}
-          prefix={selection?.heading === b.title ? undefined : b.title || undefined}
-          value={String(k)}
-          options={b.items.map((x, i) => ({ id: String(i), label: x.name }))}
-          onPick={(id) => {
-            if (Number(id) === k) return
-            keepTop(root.current)
-            setK(Number(id))
-            selection?.pick(b.items[Number(id)].name)
-          }}
-        />
-      </div>
-      <div key={k} className="[&>:first-child]:mt-2 [&>:last-child]:mb-0">
-        {item.parts.map((x, i) => (
-          <Block key={i} block={x} />
-        ))}
-      </div>
+    <div ref={root} data-block={b.presentation} data-select-item={item.name} data-select-count={b.items.length} data-select-index={b.items.indexOf(item)} className="mt-7 mb-6">
+      <View
+        key={reset}
+        // 一覧は初期表示だけ。文中リンクや画像保存でページを指定されたら、その1枚を描く。
+        data={reset && b.overview ? { ...b, overview: false } : b}
+        index={b.items.indexOf(item)}
+        pick={(i) => {
+          keepTop(root.current)
+          setK(i)
+        }}
+        render={(x) => <Block block={x} />}
+      />
     </div>
   )
 }
@@ -1147,7 +1107,7 @@ function TracePart({ spans }: { spans: Span[] }) {
 /** 図1点の書き出し(lib/only)で、書き出す部品の中か。中の部品(添付の図の中の構成図など)は、当たらなくても書き出す図の一部なので描く */
 const InsideShown = createContext(false)
 
-function Part(props: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
+export function Part(props: { name: string; label?: string; id?: string; items?: string[]; className?: string; children: ReactNode }) {
   const inside = useContext(InsideShown)
   if (!inside && !shown(props.name, props.id)) return <PartShell {...props} />
   return (

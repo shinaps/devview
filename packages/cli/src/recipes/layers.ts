@@ -52,19 +52,6 @@ function fileTree(paths: string[], refs: Map<string, Set<string>>) {
   return block("tree", tree)
 }
 
-// 数千行を同時に描くと、ファイル名ごとにアイコンと説明の DOM が増える。
-// 明細を切り替えても上の集計はリポジトリ全体のままにする。
-function fileList(paths: string[], refs: Map<string, Set<string>>) {
-  const size = 200
-  if (paths.length <= size) return fileTree(paths, refs)
-  const pages = ["````select ファイル"]
-  for (let i = 0; i < paths.length; i += size) {
-    const group = paths.slice(i, i + size)
-    pages.push(`--- ${i + 1}〜${i + group.length} / ${paths.length}`, fileTree(group, refs))
-  }
-  return [...pages, "````"].join("\n")
-}
-
 function resolveRelative(path: string, name: string, paths: Set<string>) {
   const target = posix.join(posix.dirname(path), name)
   if (paths.has(target)) return target
@@ -157,6 +144,6 @@ export function layers(ref: string) {
     "相対パスとリポジトリ内のパッケージ名で特定できた import を集計しました。型だけの参照、独自の別名、動的に決まる呼び出し、HTTP 通信は網羅していません。1 MiB を超えるファイルや構文を読み取れないファイルは件数にのみ含めます。",
     "## ファイル別の参照先",
     "矢印は参照先のディレクトリを示します。",
-    fileList([...paths], refs),
+    fileTree([...paths], refs),
   ]
 }

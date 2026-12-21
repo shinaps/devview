@@ -93,7 +93,7 @@
   サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は `event`(path にトピック、component に発行するサービス、consumers に受けるサービス、fields にペイロード))
 - **`path`**(REST はパス(例: `/photos/:id`)。手続き型(query など)は手続き名(例: `expense.create`)。`event` はトピック(例: `order.created`))
 - **`component`**(API を持つコンポーネント。`event` は発行するコンポーネント)
-- `consumers[]`(`event` だけ: 受けるコンポーネント id の並び。カードに「発行 A → トピック → 受ける B・C」と出す)
+- `consumers[]`(`event` だけ: 受けるコンポーネント id の並び)
 - `key`(`event` だけ: 順序や振り分けのキー(Kafka のキーなど。例: `order_id`))
 - `payloadExample`(`event` だけ: 発行するペイロードの JSON 例。必須項目を含める)
 - `fields[]`(`event` だけ: ペイロードの項目。書き方は request と同じ)
@@ -107,7 +107,7 @@
 - `request[]`
 - `requestNoBody`(リクエスト本文がないときだけ true。本文があれば requestExample を書く)
 - `requestExample`(リクエスト本文の JSON 例。実データや認証情報は入れない)
-- `response {status, noBody, example, fields}`(返すもの。`event` 以外は status と example を書く。本文なしなら example の代わりに noBody: true)
+- `response {status, union, noBody, example, fields}`(返すもの。`event` 以外は status と example（分岐があれば union）を書く。本文なしなら example の代わりに noBody: true)
 - `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ)
 
 ### `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]`
@@ -115,9 +115,10 @@
 - **`name`**
 - `in`(`path` / `query` / `header` / `body` 既定)
 - **`type`**
-- `required`
+- **`required`**(項目の省略可否。必ず含めるなら true (Required)、省略できるなら false (Optional)。null の許可とは別に指定する)
 - `null`(null を返す・受けるなら true)
 - `desc`
+- `details`(説明欄に添える Markdown。コード例・ファイルツリー・指標のカードも置ける)
 - `change`
 - `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く)
 - `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す)
@@ -131,6 +132,21 @@
 - `async`
 - `both`(双方向)
 - `change`
+
+### `endpoints[].response.union.common[]`・`endpoints[].response.union.variants[].fields[]`
+
+- **`name`**
+- **`type`**(`string` / `number` / `integer` / `boolean`)
+- **`required`**
+- `null`
+- `values[]`
+- `desc`
+
+### `endpoints[].response.union.variants[]`
+
+- **`value`**
+- **`fields[]`**
+- **`example`**
 
 ### `endpoints[].errors[]`
 
@@ -162,6 +178,7 @@
 - `ref`(外部キーの参照先。`テーブル名.列名` か `テーブル名`(主キーを指す)。ER図に線を引き、`UQ`(またはその列だけの一意の索引)なら1対1、なければ1対多で描く)
 - `null`(NULL を許すなら true。外部キーなら「相手がいなくてもよい」(0か1)として描く)
 - `desc`
+- `details`(説明欄に添える Markdown。コード例・ファイルツリー・指標のカードも置ける)
 - `values[]`(取りうる値(例: `["pending", "paid", "cancelled"]`)。テーブルのカードの列に並べて出す。状態遷移図に `column: テーブル名.列名` と書くと、check が図の状態と照らし、カードとER図の列から図へ札で移れる)
 - `change`
 - `before {name, type, key, ref, null}`(変更(modified)の列の、変更前の値。変わった属性だけを書く(例: `{ type: "INTEGER" }`)。ER図で、変わった所を強調する。列の名前を変えたときは renamedFrom に書く)

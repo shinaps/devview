@@ -1,3 +1,4 @@
+import { fileEndpoint } from "../catalog/file-response.ts"
 // 部品ガイドと、文書として通して読める作例を1枚の HTML にまとめる。
 // 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
 // 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
@@ -51,6 +52,16 @@ if (flat) {
   })
 } else delete spec.questions
 const [sign, register] = spec.endpoints
+register.auth = "セッション（Cookie）"
+register.summary = "アップロードした写真を登録し、写真の ID と登録日時を返します。"
+register.request.push({ name: "caption", type: "string", required: false, desc: "写真に添える短い説明。省略すると写真だけを登録します。" })
+register.requestExample.caption = "夕暮れの海"
+register.request[0].desc = "アップロード時に発行された保存キー。"
+register.request[0].details = "接頭辞は `uploads/`。**署名付き URL** は渡しません。"
+register.response.fields[0].details = "```ts\ntype Photo = {\n  id: string\n  createdAt: string\n}\n```"
+const photoKey = spec.data.tables.find((t: { name: string }) => t.name === "photos").columns.find((c: { name: string }) => c.name === "r2_key")
+photoKey.desc = "写真の保存先。バケット名を含めずに記録します。"
+photoKey.details = "```tree\nuploads/\n  sea.jpg\n```\n\n```sql\nSELECT id FROM photos\nWHERE r2_key = 'uploads/sea.jpg';\n```"
 sign.errors[0].example = { code: "too_large" }
 register.errors[0].example = { code: "not_uploaded" }
 // 手続き名で呼ぶ API(tRPC など)の見本(写真のアップロードのサンプルは REST なので)
@@ -202,6 +213,7 @@ spec.endpoints.push({
     { name: "owner_id", type: "string", required: true, desc: "写真を登録した利用者の ID" },
   ],
 })
+spec.endpoints.push(fileEndpoint)
 // 複合索引(列の順・DESC・一意)の足し・消しと、保持期限の文の中のチップの見本
 spec.data.tables.push({
   store: "db",
@@ -317,9 +329,9 @@ try {
   }
   const cli = join(root, "packages/cli/bin/devview.js")
   if (!bundled) execFileSync(process.execPath, [cli, "check", file], { stdio: "inherit" })
-  // --flat は選んで見るの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
+  // --flat は項目のまとまりの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
   writeFileSync(md, flat ? flattenSelects(catalogDoc(parts)) + readFileSync(join(root, "scripts/fixtures/catalog-extra.md"), "utf8") : catalogDoc(parts))
-  if (!flat) writeFileSync(file, JSON.stringify({ ...spec, layout: officialSite(catalogItems(parts)) }))
+  if (!flat) writeFileSync(file, JSON.stringify({ ...spec, review: undefined, layout: officialSite(catalogItems(parts)) }))
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
   execFileSync(
     process.execPath,

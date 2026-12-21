@@ -2,19 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { homedir } from "node:os"
-import {
-  parseSite,
-  allBlocks,
-  fencePath,
-  highlightedCodes,
-  specBlocks,
-  specCodes,
-  type Spec,
-  type ViewerDocument,
-  type Served,
-  type LiveRuntimes,
-  type Published,
-} from "@shinaps/devview-schema"
+import { parseSite, fencePath, highlightedCodes, specCodes, type Spec, type ViewerDocument, type Served, type LiveRuntimes, type Published } from "@shinaps/devview-schema"
 import { guideHtml, inlineData, withDocumentData } from "./html.js"
 import { grammarsFor, langsFor } from "./highlight.js"
 import { iconCache, iconsFor } from "./icons.js"
@@ -46,8 +34,7 @@ const codePaths = (spec: Spec) =>
       ? [fencePath("json")]
       : []),
     ...specCodes(spec).map((x) => x.code.path),
-    // 文書のふつうのコードの囲み(JSON の例など)も、書いた言語で色付けする
-    ...allBlocks(specBlocks(spec)).flatMap((b) => (b.type === "code" && b.lang ? [fencePath(b.lang)] : [])),
+    ...highlightedCodes(spec).map((c) => c.path),
   ])
 
 /** 色付けするコードと言語(要る文法を選ぶのに使う。ビューアが色付けするのと同じ単位) */

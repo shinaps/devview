@@ -1,6 +1,8 @@
 import type { parseProgress, ProgressState } from "@shinaps/devview-schema"
 import { ChevronRight } from "lucide-react"
 import { Prose } from "@/components/Markdown"
+import { Badge } from "@/components/ui/badge"
+import { SERIES } from "@/lib/seriesColors"
 import { List } from "@/components/parts"
 import { cva } from "class-variance-authority"
 import { cn } from "@/lib/utils"
@@ -24,25 +26,51 @@ function Status({ state }: { state: ProgressState }) {
 }
 
 export function Progress({ board }: { board: Board }) {
+  const colors = new Map<string, string>()
+  for (const { tag } of board.items) {
+    if (tag && !colors.has(tag)) colors.set(tag, SERIES[colors.size % SERIES.length])
+  }
   return (
     <List className="@container text-sm wrap-anywhere">
       {board.items.map((item) => {
         const current = item.updates.at(-1)
         if (!current) return null
         const { state, at } = current
+        const color = item.tag && colors.get(item.tag)
         return (
           <details key={item.id} className="group/issue">
-            <summary className="grid cursor-pointer list-none grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-4 py-3 hover:bg-hover focus-visible:outline-offset-[-2px]">
+            <summary
+              className={cn(
+                "grid cursor-pointer list-none grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 px-4 py-3 hover:bg-hover focus-visible:outline-offset-[-2px]",
+                // ラベルがない Issue も同じ列幅にし、長い分類名は列内で折り返す。
+                colors.size > 0 && "grid-cols-[1rem_minmax(0,1fr)_min(48%,10rem)]",
+              )}
+            >
               <ChevronRight size={15} className="text-muted-foreground group-open/issue:rotate-90" />
-              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", colors.size > 0 && "@max-lg:contents")}>
                 <span className="font-mono text-fine text-muted-foreground">{item.id}</span>
-                <span className="flex min-w-0 items-center gap-2">
-                  <Status state={state} />
+                <span className="col-start-2 -col-end-1 flex min-w-0 items-center gap-2">
+                  <span title={state} className="shrink-0">
+                    <Status state={state} />
+                    <span className="sr-only">{state}</span>
+                  </span>
                   <strong className="font-semibold">{item.title}</strong>
                 </span>
               </span>
-              <span className="text-muted-foreground">{state}</span>
-              <span className="col-span-2 col-start-2 leading-relaxed text-muted-foreground">
+              {item.tag && (
+                <Badge
+                  variant="outline"
+                  className="col-start-3 row-start-1 h-auto min-h-6 justify-self-end whitespace-normal rounded-xl px-2.5 py-0.5 font-medium leading-4"
+                  style={{
+                    color: `color-mix(in srgb, ${color} 48%, var(--color-ink))`,
+                    backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`,
+                    borderColor: `color-mix(in srgb, ${color} 24%, transparent)`,
+                  }}
+                >
+                  <span className="min-w-0 wrap-anywhere">{item.tag}</span>
+                </Badge>
+              )}
+              <span className="col-start-2 -col-end-1 leading-relaxed text-muted-foreground">
                 <Prose text={current.detail} />
               </span>
             </summary>

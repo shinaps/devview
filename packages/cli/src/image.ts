@@ -175,7 +175,7 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
         })()
     if (!picks.length) {
       o.warn(
-        `「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、選んで見る部品の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`,
+        `「${o.target}」に当たる図がありません。要素の ID か、図の題か、図の前の見出しの文字か、各見本の項目の名前を指定してください。画像にできる図:\n${parts.map(({ p }) => `  ${[p.ids.length ? `ID ${p.ids.join(" ")}` : "", p.title ? `題 ${p.title}` : "", !p.ids.length && p.heading ? `見出し ${p.heading}` : "", p.item ? `項目 ${p.item}` : ""].filter(Boolean).join("・") || "(ID も題も見出しもない。--all で書き出す)"}  → ${p.name}.${type}`).join("\n")}\n(devview image <文書> --list --json で、渡し直すとその図だけに当たる指定 target と一緒に出せる)`,
       )
       return 1
     }
@@ -261,7 +261,7 @@ async function image(html: string, spec: Spec, doc: string, pages: string[], o: 
       const imgs = (await page.evaluate(`window.__devviewCapture.page("${type}")`)) as Encoded[]
       return writeAll(imgs, outPath(`${doc}${pg ? `.${pg}` : ""}${extOf(imgs[0].type)}`), o.pageTitles?.[pg] ?? "")
     }
-    // 選んで見る部品(```select)は選んだ項目しか描かないので、図のある項目を選んでから撮る
+    // スライド・比較一覧は選んだ項目しか描かないので、図のある項目を選んでから撮る
     const choose = async (at?: [number, number], back?: [number, number]) => {
       if (back) await page.evaluate(`window.__devviewCapture.choose(${back[0]}, 0)`)
       if (at) await page.evaluate(`window.__devviewCapture.choose(${at[0]}, ${at[1]})`)

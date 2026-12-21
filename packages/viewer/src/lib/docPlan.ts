@@ -13,6 +13,7 @@ export const FIGURES = new Set([
   "arch",
   "er",
   "states",
+  "flowchart",
   "trace",
   "calendar",
   "gantt",
@@ -108,8 +109,7 @@ export function planDoc(model: Model, blocks: DocBlock[]): DocPlan {
   const walk = (b: DocBlock) => {
     if (b.type === "compare") b.parts.flat().forEach(walk)
     else if (b.type === "select") {
-      // 項目はどれか1つだけを描く(並びではなく選ぶもの)。どの項目も select の前までに描いたカードから数え始め、
-      // 項目どうしではチップにしない(前の項目のカードは、その項目を選んでいないときは描かれていない)。select の後ろは、どれかの項目で描いたカードを描いたことにする
+      // 見本やスライドは個別に読めるよう、前の項目で出たカードも省略しない。
       const start = seen
       const after = new Set(seen)
       for (const x of b.items) {

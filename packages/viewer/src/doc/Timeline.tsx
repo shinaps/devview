@@ -34,11 +34,9 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   const unit = Math.min(...gaps.filter((g) => g > 0))
   // 段階の札は本文の前の列にそろえる(札のない行の本文が札の位置から始まり、行ごとに本文の始まりがずれないように)
   const phased = items.some((x) => x.phase)
-  // 日付のない時刻の行と日付付きの行が混ざるときは、日付を時刻の下に小さく添える(1行に並べると、その行だけ時刻の列からはみ出して見える)
-  // 日付は、その日の最初の行にだけ添える(最後の行にだけ日付が出ると、その行だけ浮いて見え、上の行が何日かも読めない)。
-  // 時刻だけの行はその前の日付付きの行の日、最初の日付付きの行より前の行はその行の日とみなす
+  // 日時と時刻だけの記録を同じ時刻列で読む。最初の日付より前の時刻は、その日付の日とみなす。
   const dated = items.map((x) => DATED.exec(x.at))
-  const mixed = dated.some((d) => d) && dated.some((d) => !d)
+  const grouped = dated.some(Boolean) && items.every((item, i) => dated[i] || /^\d{1,2}:\d{2}(?::\d{2})?$/.test(item.at))
   const firstDay = dated.find((d) => d)?.[1]
   const days: (string | undefined)[] = []
   for (const d of dated) days.push(d?.[1] ?? days.at(-1) ?? firstDay)
@@ -86,22 +84,26 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
             ),
             // 行は contents にして ol の列に載せる(時刻の列を全行でそろえる)
             <li key={i} data-timeline-item className="contents">
+              {grouped && dayHead(i) && (
+                <time
+                  data-timeline-date
+                  dateTime={days[i]}
+                  className="col-span-full flex items-center gap-3 py-2 text-sm font-medium tabular-nums text-muted-foreground after:h-px after:flex-1 after:bg-line"
+                >
+                  {days[i]}
+                </time>
+              )}
               <span data-at={x.at} className="py-3 text-right font-mono text-sm font-medium text-ink tabular-nums">
-                {mixed ? (
-                  <>
-                    {dated[i]?.[2] ?? x.at}
-                    {dayHead(i) && (
-                      <span data-timeline-date className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                        {dayHead(i)}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  x.at
-                )}
+                {grouped ? (dated[i]?.[2] ?? x.at) : x.at}
               </span>
               <span className="relative flex justify-center">
-                <span className={cn("absolute w-px bg-line-2", i === 0 ? "top-6" : "top-0", i === items.length - 1 ? "h-6" : "bottom-0")} />
+                <span
+                  className={cn(
+                    "absolute w-px bg-line-2",
+                    i === 0 || (grouped && dayHead(i)) ? "top-6" : "top-0",
+                    i === items.length - 1 ? "bottom-[calc(100%-1.5rem)]" : "bottom-0",
+                  )}
+                />
                 <span data-timeline-dot className="relative mt-[1.25rem] size-2 rounded-full bg-faint ring-4 ring-bg" />
               </span>
               <span className="contents @max-[21rem]/timeline:block @max-[21rem]/timeline:py-3">

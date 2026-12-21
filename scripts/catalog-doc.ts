@@ -167,11 +167,7 @@ export function catalogDoc(md: string): string {
   )
 }
 
-/**
- * 選んで見る(```select)の囲みをほどき、どの項目も上から順に並べた文書にする(項目の前に「題: 項目の名前」の太字の行)。
- * smoke は部品カタログの見本の描かれ方を、全部の項目を描いた文書で確かめる(選ばれていない項目は描かれないので、そのままでは最初の項目しか見られない)。
- * 選んで見るそのものの動きは、ほどかない書き出しで確かめる
- */
+/** 検査用に、見本名を太字の段落にして囲みをほどく。 */
 export function flattenSelects(md: string): string {
   const out: string[] = []
   const lines = md.split("\n")

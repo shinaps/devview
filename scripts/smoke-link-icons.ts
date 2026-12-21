@@ -101,7 +101,7 @@ export async function linkIconUnitChecks(failures, dir) {
   const hosts = v.spec ? linkHosts([v.spec]) : []
   const want = ["a.example", "c.example:8443"]
   if (!want.every((h) => hosts.includes(h)) || hosts.includes("b.example") || hosts.includes("d.example")) fail(`集めるホストが違う(${hosts.join(" ")})`)
-  if (!hosts.includes("f.example") || !hosts.includes("g.example")) fail(`図の部品(タイムライン)・選んで見るの中のリンクのホストを集めない(${hosts.join(" ")})`)
+  if (!hosts.includes("f.example") || !hosts.includes("g.example")) fail(`図の部品(タイムライン)・項目のまとまりの中のリンクのホストを集めない(${hosts.join(" ")})`)
   if (hosts.includes("sample.example")) fail("API の JSON 例に含まれるホストまで集める")
   if (hosts.includes("h.example")) fail("コードの囲みの中のリンクのホストまで集める")
   if (!hosts.includes("e.example")) fail(`データの文のリンクのホストを集めない(${hosts.join(" ")})`)

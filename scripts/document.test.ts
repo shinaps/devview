@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compileLive, liveExamples } from "../packages/cli/src/live.ts"
-import { validate } from "../packages/schema/src/index.ts"
+import { Column, Field, highlightedCodes, parseProgress, Spec, validate } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { figureSchemaChecks } from "./smoke-figures.ts"
 import { calcSchemaChecks } from "./smoke-calc.ts"
@@ -137,6 +137,27 @@ test("API は送信・応答のそれぞれで本文例と本文なしを区別�
       endpoints: [{ ...endpoint, ...request, response: { status: "200", ...response } }],
       doc: "```devview E-1\n```",
     }).errors.map((x) => x.path)
+  const union = {
+    name: "Result",
+    discriminator: "status",
+    variants: [
+      { value: "ok", fields: [{ name: "size", type: "integer", required: true }], example: { status: "ok", size: 42 } },
+      { value: "failed", fields: [], example: { status: "failed" } },
+    ],
+  }
+  const checkUnion = (u: object) => issues({ requestNoBody: true }, { union: u })
+  expect(checkUnion(union)).toEqual([])
+  const [first, second] = union.variants
+  for (const invalid of [
+    first,
+    { ...second, example: first.example },
+    { ...first, value: "other", example: { status: "other", size: "42" } },
+    { ...second, example: { status: "failed", size: 42 } },
+    { ...second, fields: first.fields },
+  ]) {
+    expect(checkUnion({ ...union, variants: [first, invalid] }).length).toBeGreaterThan(0)
+  }
+  expect(issues({ requestNoBody: true }, { union, noBody: true })).toContain("endpoints.0.response.union")
   expect(issues({}, {})).toEqual(["endpoints.0.requestExample", "endpoints.0.response.example"])
   expect(issues({ requestNoBody: true }, { example: null })).toEqual([])
   const request = [{ name: "size", type: "number", required: true }]
@@ -144,7 +165,12 @@ test("API は送信・応答のそれぞれで本文例と本文なしを区別�
   expect(issues({ request, requestExample: { size: 0 } }, { noBody: true })).toEqual([])
   expect(issues({ request, requestExample: { size: null } }, { noBody: true })).toEqual(["endpoints.0.requestExample.size"])
   expect(issues({ request: [{ ...request[0], null: true }], requestExample: { size: null } }, { noBody: true })).toEqual([])
-  const fields = [{ name: "items", type: "Photo[]", fields: request }]
+  const items = { name: "items", type: "Photo[]", fields: request }
+  expect(issues({ requestNoBody: true }, { fields: [items], example: { items: [] } })).toEqual(["endpoints.0.response.fields.0.required"])
+  const fields = [{ ...items, required: false }]
+  expect(issues({ requestNoBody: true }, { fields: [...fields, ...request], example: { size: 0 } })).toEqual([])
+  expect(issues({ requestNoBody: true }, { fields, example: { items: null } })).toEqual(["endpoints.0.response.example.items"])
+  expect(issues({ request: [{ ...request[0], in: "path", required: false }], requestNoBody: true }, { noBody: true })).toEqual(["endpoints.0.request.0.required"])
   expect(issues({ requestNoBody: true }, { fields, example: { items: [{ size: 0 }, {}] } })).toEqual(["endpoints.0.response.example.items.1.size"])
   expect(issues({ requestNoBody: true }, { fields, example: { items: [] } })).toEqual([])
 })
@@ -192,4 +218,38 @@ test("進捗の履歴も最新の状況も本文と同じリンク検査を行�
   ].join("\n")
   const { errors } = validate({ feature: { id: "upload", title: "写真を送る" }, doc })
   expect(errors.map((e) => e.path)).toEqual(["文書 4 行目", "文書 5 行目", "文書 6 行目"])
+})
+
+test("進捗の分類ラベルは Issue ごとに省略でき、空欄は行番号付きで知らせる", () => {
+  const issue = (id: string, suffix: string) => [`Issue | ${id} | 写真 | Codex${suffix}`, "作業 | 修正", "2026-12-09 12:30 | 作業中 | 1 | 修正中"]
+  const board = parseProgress([...issue("PHOTO-1", " | 不具合"), ...issue("PHOTO-2", "")], [], 1)
+  expect(board.issues).toEqual([])
+  expect(board.items.map((item) => item.tag)).toEqual(["不具合", undefined])
+  expect(parseProgress(issue("PHOTO-3", " | "), [], 1).issues[0].path).toBe("文書 2 行目")
+})
+
+test("API 項目と列の補足は単独で読める部品だけを受け付ける", () => {
+  for (const schema of [Field, Column]) {
+    const field = { name: "photo", type: "Photo", required: true, desc: "登録した写真。" }
+    const details = "保存先の例\n```tree\nuploads/\n  sea.jpg\n```\n```ts\ntype Photo = { id: string }\n```"
+    expect(schema.parse({ ...field, details }).details).toBe(details)
+    for (const invalid of ["![例](photo.png)", "[[unknown]]", "```devview photos\n```", "```react-live\nexport default () => null\n```", "```ts\n未完", "```stats\n12\n```"]) {
+      expect(schema.safeParse({ ...field, details: invalid }).success).toBe(false)
+    }
+  }
+})
+
+test("本文に登場しない言語も、入れ子の列や API 項目の説明から色付け対象に含める", () => {
+  const column = { name: "id", type: "TEXT", details: "```sql\nSELECT id FROM photos;\n```" }
+  const field = { name: "photo", type: "Photo", required: true, details: "```ts\ntype Photo = { id: string }\n```" }
+  const spec = Spec.parse({
+    feature: { id: "upload", title: "写真" },
+    data: { tables: [{ name: "photos", store: "db", columns: [column] }] },
+    endpoints: [{ id: "E-1", method: "POST", path: "/photos", component: "api", request: [{ name: "item", type: "Item", required: true, fields: [field] }] }],
+  })
+  expect(
+    highlightedCodes(spec)
+      .map((c) => c.path)
+      .sort(),
+  ).toEqual(["code.sql", "code.ts"])
 })

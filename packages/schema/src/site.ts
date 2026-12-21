@@ -37,7 +37,6 @@ const item = z.strictObject({
   how: z.string().default(""),
   use: z.string().default(""),
   related: link.optional(),
-  keepMenu: z.boolean().optional(),
 })
 export const layout = z.strictObject({
   title: text.optional(),

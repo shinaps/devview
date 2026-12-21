@@ -16,7 +16,7 @@
 
 - 追加ページは `layout.pages`。各ページは一意の `key`（トップは空文字）、`title`、任意の `nav`（上部の表示名）・`group`（左の分類）。本文は `document`（指定した文書の ID）または `source`（短い Markdown）。
 - `sections` は上から順に配置。`type` が `cards`・`actions`・`links` なら `links: [{ "to": "ページのキー" }]`。文書全体の `doc:weekly` と外部 HTTPS はリンクに `title` も付ける。`tabs` は1ページに1組で、各タブに `key`、`title`、`source` か `preview`（見本のキー）。`markdown` は `source` を指定。
-- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。見本全体を `select` で囲むと各例を縦に表示する。選択操作を試す見本だけ `keepMenu: true`。
+- 見本一覧を置く場合だけ、`gallery: true` のページ1つと、`layout.items`（各見本は `key`・`group`・`name`・Markdown の `body`）を指定する。見本全体を `select` で囲むと各例を縦に表示する。
 
 ### 実装レビューのデータ
 
@@ -40,8 +40,13 @@
 
 ### イベント
 
-- API は送信と応答の本文例を `requestExample` と `response.example` に書く。実データを避け、定義した必須項目を含む架空の例にする。本文のない側だけ `requestNoBody: true` または `response.noBody: true` とする。例えば本文のない取得と応答なら `"requestNoBody": true, "response": { "status": "204", "noBody": true }`。JSON の null は本文に数える。イベントは送信・応答の組を使わず、受け手を必ず書く。
-- サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は、`endpoints` に `method: "event"` で書く。`path` にトピック、`component` に発行するサービス、`consumers` に受けるサービス、`key` に順序のキー、`payloadExample` に実際に送る JSON の架空の例、`fields` にペイロード。`subscription` は購読する API の書き方で、イベントに使うと発行する側が購読しているように読める(check が知らせる)。
+- API の `auth` はセッション Cookie や Authorization ヘッダーなどの方式を、`cache` は対象と期間や「しない」を記す。同じ並びで共通する値は「共通の通信条件」にまとまる。
+- API の各項目（子項目・イベント・エラーのヘッダを含む）には、仕様を確かめて `required: true`（Required）か `required: false`（Optional）を明記する。パスは必ず true。値に null を許す場合だけ別に `null: true`。例に含まれているだけで必須と推測しない。
+- API の項目とテーブルの列は `desc` を要約にし、必要なら `details` に Markdown で補足する。コード例・`tree`・`stats` を本文と同じ囲みで書ける。オブジェクトの子は `fields`、実際に送受信する値は本文例にも書く。
+- 判別キーで応答が分かれる場合は `response.example` の代わりに `response.union` を使う。`name` は大文字で始まる型名、`discriminator` は判別キー、`common` は共通項目。`variants` に異なる文字列の `value`・固有の `fields`・完全な `example` を2組以上書く。項目は string（候補は `values`）・integer・number・boolean、各項目の `required` は必須。判別キーは項目に重ねない。
+- 通常の API は送信と応答の本文例を `requestExample` と `response.example` に書く。実データを避け、定義した必須項目を含む架空の例にする。本文のない側だけ `requestNoBody: true` または `response.noBody: true` とする。例えば本文のない取得と応答なら `"requestNoBody": true, "response": { "status": "204", "noBody": true }`。JSON の null は本文に数える。イベントは送信・応答の組を使わず、受け手を必ず書く。
+- サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は、`endpoints` に `method: "event"` で書く。`path` にトピック、`component` に発行するサービス、`consumers` に受けるサービス、`key` に順序のキー、`payloadExample` に実際に送る JSON の架空の例、`fields` にペイロード。
+  発行元と受け手は用途の説明に含め、流れを求められたら手順図を添える。`subscription` は購読する API の書き方で、イベントに使うと発行する側が購読しているように読める(check が知らせる)。
 
 ### 項目と列
 

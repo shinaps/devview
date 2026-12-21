@@ -51,7 +51,7 @@ function mdParts(lines: string[], first: number): Part[] {
   return out
 }
 
-/** 囲みのブロック1つを部品にする(前後の比較・選んで見るは、中の部品の種類を添える) */
+/** 囲みのブロック1つを部品にする(前後の比較・項目のまとまりは、中の部品の種類を添える) */
 function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
   const at = { line: b.line }
   switch (b.type) {
@@ -86,6 +86,7 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
     case "compare":
     case "select": {
       const inner = (b.type === "compare" ? b.parts : b.items.map((x) => x.parts)).flat().flatMap((x) => blockPart(x, ids))
+      if (b.type === "select" && !b.presentation) return inner
       return [{ key: b.type === "select" ? (b.presentation ?? b.type) : b.type, ...at, note: inner.length ? inner.map((p) => p.key).join("・") : undefined }]
     }
     default:

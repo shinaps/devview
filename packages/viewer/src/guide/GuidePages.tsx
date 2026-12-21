@@ -1,10 +1,10 @@
 import type { Guide, GuideItem, GuidePage } from "@shinaps/devview-schema"
 import { ChevronRight } from "lucide-react"
 import { DocExample } from "@/doc/Doc"
-import { partURL, rememberExample } from "./links"
+import { partURL } from "./links"
 import { SiteLink } from "./Manual"
 
-export function Detail({ item, example, guide, gallery }: { item: GuideItem; example?: string; guide: Guide; gallery: GuidePage }) {
+export function Detail({ item, guide, gallery }: { item: GuideItem; guide: Guide; gallery: GuidePage }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-faint">
@@ -22,7 +22,7 @@ export function Detail({ item, example, guide, gallery }: { item: GuideItem; exa
       <h1 className="mb-6 text-xl font-semibold tracking-tight">{item.name}</h1>
       {/* 配置前の仮の高さで次の見本を一瞬表示すると、押せる場所が移動する。 */}
       <div className="[&>article>*:has([data-capture-busy])~*]:invisible">
-        <DocExample source={item.body} selection={{ stack: !item.keepMenu, heading: item.name, initial: example, pick: (name) => rememberExample(item.key, name) }} />
+        <DocExample source={item.body} />
       </div>
     </>
   )

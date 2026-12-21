@@ -78,11 +78,14 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
     let last = docScroller().box
     // 自分で直したスクロールで、覚えた点を選び直さない(選び直すと少しずつずれていく)
     let ours = false
+    const remaining = (box: HTMLElement) => box.scrollHeight - box.clientHeight - box.scrollTop
+    let below = remaining(last)
     // スクロールは本文の箱から上がってこない(<main> の scroll は泡立たない)ので、document で捕まえ、本文の箱のものだけを見る
     // (図や表の中の箱を横に送っても、覚えた点を選び直さない)
     const onScroll = (e: Event) => {
       const { page, box } = docScroller()
       if (page ? e.target !== document : e.target !== box) return
+      below = remaining(box)
       if (ours) ours = false
       else anchor = pick()
     }
@@ -90,6 +93,11 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       // いちばん上にいる間は、上端から読んでいるので上端に留める(真ん中に留めると、開いた直後に図の組み上がりで上の内容が
       // 伸びた分だけ下へ送られ、少し下から始まる)
       const scroller = docScroller().box
+      // 列幅の変更で一度下端に詰まってから、表の折り返しで同じフレーム内に少し伸びることがある。
+      // 読み手が上へ送ったなら下の残りは増える。残りも位置も減ったときは元の段落を維持する。
+      const rest = remaining(scroller)
+      const clamped = anchor && scroller.scrollTop < anchor.at && rest <= below + 1
+      below = rest
       const switched = scroller !== last
       last = scroller
       if (!switched && scroller.scrollTop <= 0) return void (anchor = pick())
@@ -97,7 +105,6 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       // 覚えた後に送られて、その scroll がまだ届いていない(同じフレームで見出しへ送った・ページを替えて着いた直後に図が組み上がった)。
       // 送った先が読む所なので、前の点へ戻さず、今の位置で覚え直す
       // ただし中身が縮んで、ブラウザが位置を送れる所の下端まで詰めた(読み手も見出しも送っていない)ときは、覚えた点へ直す
-      const clamped = scroller.scrollTop < anchor.at && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1
       if (!switched && scroller.scrollTop !== anchor.at && !clamped) return void (anchor = pick())
       const r = anchor.el.getBoundingClientRect()
       const d = r.top + anchor.ratio * r.height + anchor.off - centerY()
@@ -105,6 +112,7 @@ export function useKeepCenter(box: RefObject<HTMLElement | null>) {
       const before = scroller.scrollTop
       scroller.scrollTop = before + d
       anchor.at = scroller.scrollTop
+      below = remaining(scroller)
       // 端で止まって動かなければ scroll は起きないので、印も立てない
       if (scroller.scrollTop !== before) ours = true
     }

@@ -1,3 +1,4 @@
+import { FieldDescription } from "./FieldDescription"
 import { reveal } from "@/lib/utils"
 import { columnKeys, columnRef, indexColumn, primaryKey, type Bucket, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { FileJson } from "lucide-react"
@@ -484,8 +485,8 @@ export function TableCard({ t }: { t: Table }) {
                     ))}
                   </span>
                 </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {c.desc && <Prose text={c.desc} />}
+                <TableCell className="min-w-0 text-muted-foreground">
+                  <FieldDescription field={c} />
                   {/* 取りうる値は説明の文と分けて並べる(状態遷移図の状態の名前と同じ綴りで照らせるように、識別子のまま出す) */}
                   {c.values && c.values.length > 0 && (
                     <span data-col-values className={cn("flex flex-wrap gap-1", c.desc && "mt-1")}>
