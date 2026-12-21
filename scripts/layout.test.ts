@@ -29,11 +29,11 @@ test("クラス図の縮図では線の交わりを減らし、大きく見る�
   expect(layouts[fit.index].width).toBeLessThanOrEqual(600 - 32)
 })
 
-test("請求書の認可は拒否で終わり、許可の枝だけが続く。再送と監査は同じ番号に枝番が付く", () => {
+test("請求書の認可は拒否で終わり、許可の枝だけが続く。再送と監査は別の通し番号で同時に再生する", () => {
   const [open, resend] = authz.flows.map((flow) => Flow.parse(flow).steps)
   const branch = flowPlayback(open)
-  expect(branch.scenes.slice(-2).map((scene) => scene.map((i) => branch.nums[i]))).toEqual([["⑥a", "⑥b"], ["⑦a"]])
+  expect(branch.scenes.slice(-2).map((scene) => scene.map((i) => branch.nums[i]))).toEqual([["⑥", "⑦"], ["⑧"]])
   expect(branch.cont.slice(-3)).toEqual([false, false, true])
   const parallel = flowPlayback(resend)
-  expect(parallel.scenes.map((scene) => scene.map((i) => parallel.nums[i]))).toEqual([["①"], ["②-1", "②-2"], ["③"]])
+  expect(parallel.scenes.map((scene) => scene.map((i) => parallel.nums[i]))).toEqual([["①"], ["②", "③"], ["④"]])
 })

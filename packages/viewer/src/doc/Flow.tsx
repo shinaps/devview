@@ -13,7 +13,7 @@ import { FlowSteps } from "../components/FlowSteps"
 export function FlowBlock({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
   const open = useContext(ExpandCtx)
-  const { nums, scenes } = flowScenes(flow.steps)
+  const { nums, par } = flowScenes(flow.steps)
   const name = (id: string) => model.components.get(id)?.name ?? id
   return (
     <section data-ref={flow.id}>
@@ -24,7 +24,7 @@ export function FlowBlock({ flow }: { flow: Flow }) {
             <span className="min-w-0 font-semibold wrap-anywhere">{flow.title}</span>
             {controls && (
               <span data-pos className="text-xs text-muted-foreground tabular-nums">
-                {scenes.length}手順
+                {flow.steps.length}手順
               </span>
             )}
             <ImpactOf id={flow.id} />
@@ -48,7 +48,7 @@ export function FlowBlock({ flow }: { flow: Flow }) {
           { label: "#", cell: (_, i) => stepNumber(nums[i]) },
           { label: "送信元", cell: (s) => name(s.from) },
           { label: "送信先", cell: (s) => name(s.to) },
-          { label: "処理", cell: (s) => [s.when, s.timer, s.label, s.end ? "終了" : ""].filter(Boolean).join(" ・ ") },
+          { label: "処理", cell: (s, i) => [par[i] ? "並列" : s.when, s.timer, s.label, s.end ? "終了" : ""].filter(Boolean).join(" ・ ") },
         ]}
         diagram={(i) => (
           <NoTools>

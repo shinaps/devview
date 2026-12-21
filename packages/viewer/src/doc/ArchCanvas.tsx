@@ -607,7 +607,7 @@ function tokens(given: string): Token[] {
   // 要点の印(MUST_MARK)は行の太さと地で描くので、字の並びからは外す(mustLine で見る)
   const text = given.replaceAll(MUST_MARK, "")
   const out: Token[] = []
-  // 行の頭の手順の番号(「①」「⑤a」)は、数字の太字で描く(stepNumber)ので、字の並びと分けておく
+  // 行の頭の手順の番号(「①」「⑤」)は、数字の太字で描く(stepNumber)ので、字の並びと分けておく
   const head = text.match(STEP_HEAD)?.[0]
   if (head) out.push({ t: "head", v: head })
   let at = head?.length ?? 0
@@ -682,8 +682,8 @@ const lineWidth = (text: string) =>
 export function attachWidth(title: string, size = FONT.fine) {
   return (size > FONT.fine ? rem(1) : rem(0.75)) + rem(0.25) + textWidth(title, size, 600)
 }
-/** 手順の番号で始まる行(手順図のラベルの1つの手順の始まり。分岐の枝は「⑤a」、並列のまとまりは「⑤-1」)。続く行はその手順の要点の文 */
-const STEP_HEAD = /^(?:[\u2460-\u2473]|\(\d+\))(?:[a-z]|-\d+)?/
+/** 手順の番号で始まる行(手順図のラベルの1つの手順の始まり)。続く行はその手順の要点の文 */
+const STEP_HEAD = /^(?:[\u2460-\u2473]|\(\d+\))/
 /**
  * 要点の文を折り返す最小の幅。手順のラベルが短くても、要点の文が細い柱になって語の途中で折れないように
  * (字が 13px だったときの 16rem では「0 / 未満」のように数と単位の間で折れた。字を 1rem にしたので、同じ約 21 字が入る 21rem にする)
@@ -2768,7 +2768,7 @@ const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 
 /** 手順図の手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
 /** edges は手順ごとに載せる線(spec.connections の番号)。手順図の側で1本に決めてある(同じ組に接続が複数あっても、手順は1本の線にだけ載る) */
-/** nums は手順ごとに図に出す番号(「⑤」、分岐の枝は「⑤a」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
+/** nums は手順ごとに図に出す番号(「⑤」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
 /** 自分自身への手順は、must の印(太字と地)・分岐の条件(when)をそのコンポーネントの箱の中の行に書く */
 /** 自分自身への手順の change(ピル)・end(終わりの札)も箱の中の行に書く。線に載る手順は、手順図の側でラベルに印を入れてある。tip はラベルにホバーしたときに出す説明 */
 type Route = {
@@ -2893,7 +2893,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
                     head: route.nums[j],
                     label: x.label,
                     must: x.must,
-                    cond: x.when,
+                    cond: x.parallel ? "並列" : x.when,
                     timer: x.timer,
                     change: x.change,
                     end: x.end,

@@ -412,13 +412,13 @@ export const Story = z.object({
 const Step = z.object({
   from: doc(Id, "participants のどれか"),
   to: doc(Id, "participants のどれか"),
-  label: doc(Text, "何をするかを短く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
+  label: doc(Text, "手順番号は自動で付くので書かず、処理だけを短く書く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
   must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても分かるよう、手順図のその手順のラベルを太字にして注意の色の地を敷く(say は指を置くと出る)"),
   say: doc(Text, "手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
   when: doc(
     Text.optional(),
-    "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では 5a・5b と同じ番号の枝で描かれる。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き(5a → 6a)。when のない手順に戻ると、終わっていない枝の合流",
+    "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では通し番号と条件名で示す。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き。when のない手順に戻ると、終わっていない枝の合流",
   ),
   end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
   // 「5分たったら」をラベルや when の文に埋めると、何かを待つ・時刻で起動する手順なのか、ほかの手順と見分けられない
@@ -429,7 +429,7 @@ const Step = z.object({
   // 分岐(when)は「どれか1つ」、並列は「全部が同時に」。書き方をそろえ、続けて書いた手順をまとまりにする
   parallel: doc(
     z.boolean().optional(),
-    "同時に走る手順なら true(例: 3つのストアの削除を並列に始める)。続けて parallel を付けた手順(2つ以上、when なし)が1つの並列のまとまりになり、再生では同時に光り、図では 5-1・5-2 と同じ番号に「並列」の札で描かれる。まとまりの次の parallel のない手順が合流(全部が済むのを待つ)",
+    "同時に走る手順なら true(例: 3つのストアの削除を並列に始める)。続けて parallel を付けた手順(2つ以上、when なし)が1つの並列のまとまりになり、再生では同時に光り、図では通し番号と「並列」で示す。まとまりの次の parallel のない手順が合流(全部が済むのを待つ)",
   ),
   /** 図では連続する同じストーリーの手順を帯でまとめる */
   story: doc(Id.optional(), "US-n"),
@@ -438,21 +438,12 @@ const Step = z.object({
 })
 
 /**
- * 手順図の場面(再生の1こま)ごとの手順の番号(steps の位置)と、図に出す手順の番号(「⑤」「⑤a」「⑤-1」)。
- * 続けて書いた when のある手順(分岐のまとまり)は、どれか1つだけが起きる分岐なので、枝の頭(when ごとの最初の手順)を1つの場面にまとめ、同じ番号に a・b… を付けた枝にする。
- * 順に並べると、再生で両方が起きるように見え、いちばん大事な分かれ目が誤読されるため。
- * まとまりの中で同じ when をもう一度書いた手順はその枝の続きで、枝ごとに何番目の手順かで場面にする(⑤a・⑤b → ⑥a・⑥b、続きが1つの枝だけなら ⑥a だけ)。
- * 枝の文字は when の順に振るので、続きでも同じ枝は同じ文字になる。
- * 続けて書いた parallel の手順(並列のまとまり)は、全部が同時に走るので1つの場面にし、同じ番号に -1・-2… を付ける。
- * 枝の a・b と別の印にするのは、「どれか1つ」と「全部が同時に」を番号で取り違えないため。
- * tied は、その場面が前の場面と同じ分岐のまとまりか(続きの図に区切るとき、分岐のまとまりを2枚に分けない。枝の続きが別の図に飛ぶと、どの枝の続きか追えない)。
- * cont は手順ごとの、枝の続き(枝の頭でない when のある手順)か。条件の札は枝の頭にだけ付ける(続きの全部に同じ札が並ぶと、分岐でない手順まで分かれ目に読める)。
- * par は手順ごとの、並列のまとまりの手順か
+ * 表・図・吹き出しの番号は定義順で固定する。再生は分岐の各条件の同じ深さを一場面にまとめ、
+ * 並列のまとまりも同時に示す。tied の場面は前の場面と同じ図に置き、分岐の途中で図を切らない。
  */
 export function flowScenes(steps: { when?: string; parallel?: boolean }[]): { scenes: number[][]; nums: string[]; tied: boolean[]; cont: boolean[]; par: boolean[] } {
   const scenes: number[][] = []
   const tied: boolean[] = []
-  const letter: string[] = steps.map(() => "")
   const cont: boolean[] = steps.map(() => false)
   for (const [a, b] of whenRuns(steps)) {
     const keys: string[] = []
@@ -472,14 +463,12 @@ export function flowScenes(steps: { when?: string; parallel?: boolean }[]): { sc
       scenes.push(sc)
       tied.push(d > 0)
     }
-    if (keys.length > 1) for (let k = a; k < b; k++) letter[k] = String.fromCharCode(97 + keys.indexOf(steps[k].when ?? ""))
   }
   const par: boolean[] = steps.map(() => false)
   for (const [a, b] of parallelRuns(steps)) {
     scenes.push(Array.from({ length: b - a }, (_, k) => a + k))
     tied.push(false)
     for (let k = a; k < b; k++) {
-      letter[k] = `-${k - a + 1}`
       par[k] = true
     }
   }
@@ -487,8 +476,7 @@ export function flowScenes(steps: { when?: string; parallel?: boolean }[]): { sc
   const order: { at: number; sc: number[]; tie: boolean }[] = scenes.map((sc, n) => ({ at: Math.min(...sc), sc, tie: tied[n] }))
   steps.forEach((s, i) => !s.when && !par[i] && order.push({ at: i, sc: [i], tie: false }))
   order.sort((x, y) => x.at - y.at)
-  const nums: string[] = steps.map(() => "")
-  order.forEach(({ sc }, n) => sc.forEach((i) => (nums[i] = `${stepMark(n + 1)}${letter[i]}`)))
+  const nums = steps.map((_, i) => stepMark(i + 1))
   return { scenes: order.map((o) => o.sc), nums, tied: order.map((o) => o.tie), cont, par }
 }
 /** parallel を付けた手順(when のないもの)が2つ以上続く範囲([始まり, 終わり) の組)。1つの範囲が1つの並列のまとまり */
@@ -516,7 +504,7 @@ export function whenRuns(steps: { when?: string }[]): [number, number][] {
 /** 手順の番号の丸数字(⑳ を超えたら (21)) */
 export const stepMark = (n: number) => (n >= 1 && n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`)
 /**
- * 画面に出す手順の番号(「①」→「1」・「⑤a」→「5a」・「(21)」→「21」)。データ・ラベルの文字・読み上げは丸数字のまま持ち、描くときだけ数字にする。
+ * 画面に出す手順の番号(「①」→「1」・「(21)」→「21」)。データ・ラベルの文字・読み上げは丸数字のまま持ち、描くときだけ数字にする。
  * 丸数字はフォントの字形が小さく低く、同じ大きさの字の並びの中で番号だけ高さが違って見えるため(見分けは太字で付ける)
  */
 export const stepNumber = (mark: string) => mark.replace(/^[\u2460-\u2473]/, (c) => String(c.codePointAt(0)! - 0x2460 + 1)).replace(/^\((\d+)\)/, "$1")
@@ -4081,6 +4069,7 @@ export function validate(raw: unknown): Validation {
     for (const x of cellImageProblems(blocks)) errors.push({ path: `文書 ${x.line} 行目`, message: x.message })
     // その場で書いた手順図の ID と、置いた囲みの行
     const inlineFlows = new Map<string, string>()
+    let mostSteps = Math.max(0, ...spec.flows.map((f) => f.steps.length))
     // その場の手順図の ID(文のチップの案内に使う。チップは囲みより前の文にも書けるので先に集める。読めない囲みは下で知らせる)
     const inlineFlowIds = new Set(
       allBlocks(blocks).flatMap((b) => {
@@ -4193,6 +4182,7 @@ export function validate(raw: unknown): Validation {
             need(!all.has(f.id), at, `手順図の ID "${f.id}" はデータ(<id>.json)の ID と重なっています。その場の手順図には、データにない ID を付けてください`)
             need(prev === undefined, at, `手順図の ID "${f.id}" は ${prev} の囲みの手順図と重なっています。囲みごとに別の ID を付けてください`)
             inlineFlows.set(f.id, at)
+            mostSteps = Math.max(mostSteps, f.steps.length)
           }
           const own = r.spec.flows.map((f) => f.id)
           b.ids.forEach((id) =>
@@ -4590,18 +4580,17 @@ export function validate(raw: unknown): Validation {
           })
       }
     })
-    // 本文の「手順 N」は、手順図の手順の数を超えない(再生の番号や図の線のラベルと照らして読まれるので、ずれると辿れない)
-    const most = Math.max(0, ...spec.flows.map((f) => flowScenes(f.steps).scenes.length))
-    if (spec.flows.length)
+    // 本文が参照するのは表・図の通し番号。分岐や並列をまとめる再生場面より多いことがある。
+    if (mostSteps)
       for (const b of allBlocks(blocks))
         if (b.type === "md")
           b.text.split("\n").forEach((l, k) => {
             for (const m of l.matchAll(/手順\s*([0-9０-９]+)/g)) {
               const n = Number(m[1].replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0)))
-              if (n > most)
+              if (n > mostSteps)
                 warnings.push({
                   path: `文書 ${b.line + k} 行目`,
-                  message: `文書の「${m[0]}」に当たる手順がありません(手順図の手順は多くて ${most} 個)。番号を直すか、再生の番号ではないなら「手順」と書かずに言い換えてください`,
+                  message: `文書の「${m[0]}」に当たる手順がありません(手順図の手順は多くて ${mostSteps} 個)。番号を直すか、図の手順番号ではないなら「手順」と書かずに言い換えてください`,
                 })
             }
           })

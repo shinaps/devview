@@ -33,11 +33,8 @@ const plain = (md: string) => md.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace
  * 手順は「同じ向きの組・change」でまとめ、まとまりごとに合う接続を1本選ぶ(ラベルが同じ > change が同じ > change のない接続)。
  * 合う接続が残っていなければ線を足す。手順を載せた線の見た目(消える・新規)は手順の change で決め、接続の change は受け継がない。
  * 戻りの手順(return)は、行きと別の戻る向きの線に載る(戻る向きの線は配置で呼び出し元の側から引かれ、図の外を回らない)。
- * nums は手順ごとの番号(「⑤」、分岐の枝は「⑤a」。長い流れを区切った続きの図でも、番号を通しで振る)。
+ * nums は手順ごとの番号(長い流れを区切った続きの図でも、番号を通しで振る)。
  * 分岐の枝は、番号の後ろに条件の札(when)を付ける(どの場合の手順かを、再生しなくても線のそばで読めるように)。
- * 札は枝の頭にだけ付け、枝の続き(⑥a)には付けない(続きは番号の a で同じ枝と読める。続きの全部に同じ札が並ぶと、分岐でない手順まで分かれ目に見える)。
- * 渡す steps は、枝の続きの when を外したもの(drawnSteps)。並列のまとまりの手順は、番号の -1・-2 と吹き出しの見出し(「2つが同時に進む」)で示し、札は付けない
- * (札も付けると同じことを3か所で言う。枝の札が頭にしか付かないのと同じ考え)。
  * 新規・変更・削除の手順は、ラベルの後ろに区分のピルを付ける(線の色だけでは、ほかの手順と見分けられない)。枝がその手順で終わるなら「終わり」の札を付ける
  */
 function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec; edges: (number | undefined)[] } {
@@ -84,7 +81,7 @@ function scopeTo(spec: Spec, steps: Flow["steps"], nums: string[]): { spec: Spec
     const label = g.steps
       .map((i) => {
         const s = steps[i]
-        return `${nums[i]} ${s.must ? MUST_MARK : ""}${s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(
+        return `${nums[i]} ${s.must ? MUST_MARK : ""}${s.parallel ? condMark("並列") : s.when ? condMark(s.when) : ""}${s.timer ? timerMark(s.timer) : ""}${s.label}${s.change ? changeMark(s.change) : ""}${s.end ? END_MARK : ""}${attachIds(
           s,
         )
           .map((id) => attachMark(id, viewTitle(spec.views ?? [], id)))
@@ -150,28 +147,26 @@ const STEP_EVENT = "devview:step"
 export const selectStep = (card: Element, flow: string, scene: number) => dispatchEvent(new CustomEvent(STEP_EVENT, { detail: { card, flow, scene } }))
 
 /**
- * 図に描く手順。枝の続きは条件の札を出さないので when を外し、並列のまとまりの手順にだけ parallel を残す
- * (1つだけの parallel は検証の誤りで、番号も -1 にならないので札も出さない)
- */
-const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow["steps"] =>
-  steps.map((s, i) => ({ ...s, when: cont[i] ? undefined : s.when, parallel: par[i] || undefined }))
-
-/**
  * 手順図。シーケンス図は参加者の縦線を目で追い、矢印の行き先の列を探さないと読めないので、
  * 構成図の上で、たどる線に ①②③ と番号を振る。手順が多い流れは、続きの手順図に区切って縦に並べ、番号は通しで振る(stagesOf)。
  * 再生すると手順を1つずつ時間で進め、線の上をやりとりの向きに点が流れ、その線のそばに手順の説明(say)が吹き出しで出る(動画のように置いておけば流れが追える)。
  * 待たない(async)手順も1手順ずつ進める(まとめて1場面にすると、バーの区切りの数と「N手順」「2 / 5」の数が合わない)。
  * 分岐(when を付けて続けた手順)は、どれか1つだけが起きるので1つの場面にし、枝を同時に光らせる(枝ごとに点を交互に流し、吹き出しに「どれか1つ」として並べる)。
- * 場面の数え方(「N手順」・バーの区切り・続きの図の区切り)は、分岐を1つと数える(番号の ⑤a・⑤b と合う)。
  * バーは時間とともに伸び、手順の区切りを越えると次の手順に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1手順)で操作できる。
  * 本文では縮図にし、再生の操作は置かない(縮めた図では吹き出しの文字が読めない)。「再生」を押すと大きく見る画面を開いて、そこで再生を始める
  */
 export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[] }) {
   const { model } = useSpecData()
   const { scenes, nums, tied, cont, par, durs, starts, total } = useMemo(() => flowPlayback(flow.steps), [flow.steps])
-  const drawn = useMemo(() => drawnSteps(flow.steps, cont, par), [flow.steps, cont, par])
+  // 番号だけではどの条件の続きか分からないため、図では各経路にも条件を添える。
+  const drawn = useMemo(() => flow.steps.map((s, i) => ({ ...s, parallel: par[i] })), [flow.steps, par])
+  const position = (pos: number | null) => {
+    const grouped = scenes.length !== nums.length
+    if (pos === null) return grouped ? `${scenes.length}場面` : `${nums.length}手順`
+    return `${pos + 1} / ${scenes.length}${grouped ? "場面" : ""}`
+  }
   // 続きの図は場面の区切りで分ける(分岐の枝を別々の図に分けない)。a・b は手順の位置、sa・sb は場面の位置。
-  // 枝の続きの場面は手順の並びと順が入れ替わることがあるので(③a・④a・③b)、手順の位置は場面の中の最小と最大で取る
+  // 枝の続きの場面は手順の並びと順が入れ替わることがあるので、手順の位置は場面の中の最小と最大で取る
   const stages = useMemo(() => {
     const cuts = stagesOf(tied)
     // 続きの図に分けるときは、全手順の図でコンポーネントの段と並びを決め、どの図もそれに従って描く(同じコンポーネントが図ごとに違う所に出ないように)
@@ -379,6 +374,7 @@ export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[
                   key={st.a}
                   flow={flow}
                   drawn={drawn}
+                  cont={cont}
                   par={par}
                   stage={st}
                   highlight={thumb ? highlight : undefined}
@@ -422,7 +418,7 @@ export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[
               aria-valuemin={1}
               aria-valuemax={scenes.length}
               aria-valuenow={pos === null ? undefined : pos + 1}
-              aria-valuetext={pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}: ${sceneName(pos)}`}
+              aria-valuetext={pos === null ? position(pos) : `${position(pos)}: ${sceneName(pos)}`}
               data-progress
               className="mx-1 min-w-0 flex-1 rounded-full outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               onKeyDown={(e) => {
@@ -456,9 +452,8 @@ export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[
                 ))}
               </div>
             </div>
-            {/* 再生する前は「– / 5」だと何の数かわからないので、手順の数を「5手順」と書く(分岐は枝をまとめて1つと数える。番号の ⑤a・⑤b と合わせる) */}
             <span data-pos className="min-w-14 text-center whitespace-nowrap text-muted-foreground tabular-nums">
-              {pos === null ? `${scenes.length}手順` : `${pos + 1} / ${scenes.length}`}
+              {position(pos)}
             </span>
             {/* 押せることが分かるよう、隣の「7手順」(押せない文字)と違って縁を付ける */}
             <button
@@ -509,6 +504,7 @@ type StageData = { a: number; b: number; sa: number; sb: number; nums: string[];
 function Stage({
   flow,
   drawn,
+  cont,
   par,
   stage,
   highlight,
@@ -519,6 +515,7 @@ function Stage({
 }: {
   flow: Flow
   drawn: Flow["steps"]
+  cont: boolean[]
   par: boolean[]
   stage: StageData
   highlight?: number[]
@@ -538,21 +535,19 @@ function Stage({
       active: (here ?? highlight?.filter((i) => i >= stage.a && i < stage.b))?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならそのコンポーネント)に付ける
       bubble: here
-        ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> }
+        ? {
+            step: here[0] - stage.a,
+            content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} cont={cont[here[0]]} parallel={par[here[0]]} />,
+          }
         : undefined,
     }),
-    [flow, drawn, par, stage, here, pos, highlight],
+    [flow, drawn, cont, par, stage, here, pos, highlight],
   )
   return (
     <div data-stage={`${stage.sa + 1}-${stage.sb}`} data-current={current || undefined} className="grid gap-1.5">
-      {/*
-        続きの図のどこからどこまでの手順かを、図の番号と同じ数字で添える。場面の番号で数える(手順の並びの最初と最後で取ると、
-        枝の続き(④a…⑧a)の後ろに書いた枝(③c)が最後になり「3〜3」と出る)。1つの場面だけの図は「手順 3」とだけ書く。
-        図の番号は丸数字をやめて数字で描くので(stepNumber)、数字だけでは何の範囲か読めない。頭に「手順」と添える
-      */}
       {many && (
         <span data-stage-caption className="text-xs text-muted-foreground tabular-nums">
-          {stage.sb - stage.sa > 1 ? `手順 ${stage.sa + 1}〜${stage.sb}` : `手順 ${stage.sb}`}
+          {stage.b - stage.a > 1 ? `手順 ${stage.a + 1}〜${stage.b}` : `手順 ${stage.b}`}
         </span>
       )}
       <div data-canvas>
@@ -567,11 +562,24 @@ function Stage({
 /**
  * 場面の説明。いま光っている手順を、構成図のその手順の線(自分自身への手順はそのコンポーネント)のそばに吹き出しで出す(図と文を目で行き来しなくてよいように)。
  * 分岐の場面は、枝を条件の札つきで並べ、どれか1つだけが起きることを見出しで示す。並列の場面は、全部が同時に進むことを見出しで示す。
- * 枝の続きの場面(⑥a の後の ⑦a)は、枝の続きであることを見出しで示す(条件の札は枝の頭にだけ出すので、番号の a と見出しで同じ枝と読む)
  */
-function SceneBody({ flow, scene, nums, first, sceneNo, parallel }: { flow: Flow; scene: number[]; nums: string[]; first: number; sceneNo: number; parallel?: boolean }) {
-  // 枝の続きは、場面の手順がどれも枝の頭でない(その手順より前に同じ when の手順がある)とき
-  const cont = scene.every((i) => flow.steps[i].when && flow.steps.slice(0, i).some((x) => x.when === flow.steps[i].when))
+function SceneBody({
+  flow,
+  scene,
+  nums,
+  first,
+  sceneNo,
+  cont,
+  parallel,
+}: {
+  flow: Flow
+  scene: number[]
+  nums: string[]
+  first: number
+  sceneNo: number
+  cont: boolean
+  parallel?: boolean
+}) {
   // 枝・並列を並べる場面では、手順ごとにストーリーを繰り返さず、全部が同じストーリーなら見出しの下に1度だけ出す
   const { model } = useSpecData()
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
@@ -596,14 +604,14 @@ function SceneBody({ flow, scene, nums, first, sceneNo, parallel }: { flow: Flow
         </span>
       )}
       {scene.map((i) => (
-        <StepRow key={i} flow={flow} i={i} num={nums[i - first]} brief={scene.length > 1} cond={!cont} hideStory={!!story} />
+        <StepRow key={i} flow={flow} i={i} num={nums[i - first]} brief={scene.length > 1} hideStory={!!story} />
       ))}
     </div>
   )
 }
 
-/** 手順1つ: 番号・(分岐の条件)・「誰が → 誰に: 何をする」・説明(say)。cond は条件の札を出すか(枝の続きでは出さない)、hideStory はストーリーを場面の見出しに出したか */
-function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: number; num: string; brief?: boolean; cond?: boolean; hideStory?: boolean }) {
+/** 手順1つ: 番号・(分岐の条件)・「誰が → 誰に: 何をする」・説明(say)。hideStory はストーリーを場面の見出しに出したか */
+function StepRow({ flow, i, num, brief, hideStory }: { flow: Flow; i: number; num: string; brief?: boolean; hideStory?: boolean }) {
   const { model } = useSpecData()
   // 複数のストーリーにまたがる手順図は、その手順がどのストーリーのものかを添える
   const multi = new Set(flow.steps.map((s) => s.story).filter(Boolean)).size > 1
@@ -612,7 +620,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
   const self = s.from === s.to
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2">
-      {/* 番号は図の線のラベルと同じ書き方(「1」「5a」の太字。stepNumber)にする(塗りの丸の「1」にすると、同じ手順が図と吹き出しで別の見た目になる)。
+      {/* 番号は図の線のラベルと同じ書き方(「1」「5」の太字。stepNumber)にする(塗りの丸の「1」にすると、同じ手順が図と吹き出しで別の見た目になる)。
           返す手順であることは、名前の行の戻りの矢印(↵)で示す */}
       <span data-step-badge className="text-sm leading-5 font-semibold whitespace-nowrap text-ink tabular-nums">
         {stepNumber(num)}
@@ -624,7 +632,7 @@ function StepRow({ flow, i, num, brief, cond, hideStory }: { flow: Flow; i: numb
           </span>
         )}
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-          {cond && s.when && (
+          {s.when && (
             <span data-cond-tag className="font-semibold whitespace-nowrap text-ink">
               {s.when}
             </span>

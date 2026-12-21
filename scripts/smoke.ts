@@ -1033,7 +1033,7 @@ const prep = once(() => Promise.all(prepareFiles()).then(() => process.env.SMOKE
 // 待つのは組を始めるとき。それまでに失敗しても、未処理の拒否で落とさない
 if (!filter) prep().catch(() => {})
 
-// 分岐の枝の続き・終わり・合流の書き方: 同じ when の続きは同じ枝の文字で次の番号、end で終わった枝の続き・すべての枝が終わった後の手順・when のない end は check が知らせる
+// 分岐の枝の続き・終わり・合流の書き方: 条件のある手順も通し番号、end で終わった枝の続き・すべての枝が終わった後の手順・when のない end は check が知らせる
 {
   const steps = (xs) => xs.map(([from, to, when, end]) => ({ from, to, label: "x", say: "結果を記録します。", ...(when ? { when } : {}), ...(end ? { end } : {}) }))
   const spec = (xs) => ({
@@ -1051,7 +1051,9 @@ if (!filter) prep().catch(() => {})
     ["b", "a"],
   ]
   if (errs(ok).length) fail(`枝の続き・終わり・合流の書き方が check を通らない(${errs(ok).join(", ")})`)
-  if (flowScenes(steps(ok)).nums.join() !== "①,②a,②b,③a,④") fail(`枝の続きの番号が ③a にならない(${flowScenes(steps(ok)).nums.join()})`)
+  const refs = validate({ ...spec(ok), doc: "手順5 と 手順6 を見る" }).warnings.filter((w) => w.message.includes("当たる手順"))
+  if (refs.length !== 1 || !refs[0].message.includes("手順6")) fail("本文の手順番号の上限が表の行数と一致しない")
+  if (flowScenes(steps(ok)).nums.join() !== "①,②,③,④,⑤") fail(`分岐の番号が通し番号にならない(${flowScenes(steps(ok)).nums.join()})`)
   if (
     !errs([
       ["a", "b", "x"],
@@ -5380,9 +5382,7 @@ const checkFlowRoom = async ([file, width, height]: readonly [string, number, nu
 }
 
 // 分岐の枝の続き・終わり・新規の手順・説明のホバー・並列(請求書の IDOR の材料):
-// - 枝の条件の札は枝の頭(⑥a・⑥b)にだけあり、枝の続き(⑦a)にはない。枝の終わり(⑥b)には「終わり」の札がある
 // - 数(count)のある部品の名前の「×N」は、手順図でも1回だけ出る
-// - 並列の手順(F-2)は同じ番号の -1・-2 で、ラベルに「並列」の札を重ねず、再生では1つの場面で同時に光り、吹き出しは並列と分かる
 // - 枝・並列を並べる吹き出しの番号の丸は、どれも同じ見た目(1つだけ塗ると、それだけがいまの手順に見える)
 // - 新規の手順のラベルには新規のピルがある
 // - 枝の続きの場面の吹き出しは、枝の続きと分かる
@@ -5423,12 +5423,10 @@ const checkFlowContinue = async () => {
     ),
   )
   let cont = false
-  const { cont: conts } = flowScenes(steps)
   steps.forEach((s, i) => {
     const l = labels[nums[i]] ?? loops[nums[i]]
     if (!l) return fail(`手順 ${nums[i]} のラベルがない`)
-    if (s.when && !conts[i] && l.cond !== s.when) fail(`枝の頭 ${nums[i]} のラベルに条件の札「${s.when}」がない(${l.cond})`)
-    if (conts[i] && l.cond) fail(`枝の続き ${nums[i]} のラベルに条件の札「${l.cond}」が出る(札は枝の頭にだけ)`)
+    if (s.when && l.cond !== s.when) fail(`分岐 ${nums[i]} のラベルに条件の札「${s.when}」がない(${l.cond})`)
     if (!!s.end !== l.end) fail(`手順 ${nums[i]} の「終わり」の札が end と合わない`)
     if (s.change && !l.pill) fail(`${s.change} の手順 ${nums[i]} のラベルに区分のピルがない`)
     if (s.when && steps.slice(0, i).some((x) => x.when === s.when)) cont = true
@@ -5472,14 +5470,12 @@ const checkFlowContinue = async () => {
     Object.fromEntries([...f.querySelectorAll(".react-flow__edgelabel-renderer > [data-step]")].map((b) => [b.getAttribute("data-step"), b.textContent.includes("並列")])),
   )
   psteps.forEach((s, i) => {
-    // 並列は番号の -1・-2 と吹き出しの見出しで示し、線のラベルに「並列」の札を重ねない(同じことを3か所で言わない)
-    if (plabels[pf.nums[i]]) fail(`手順 ${pf.nums[i]} のラベルに「並列」の札がある`)
+    if (!!plabels[pf.nums[i]] !== pf.par[i]) fail(`手順 ${pf.nums[i]} の並列表示が一致しない`)
   })
   const pk = pf.scenes.findIndex((sc) => sc.length > 1)
   if (pk < 0) fail("並列の手順が1つの場面にならない")
   else {
-    if ((await par.locator("[data-pos]").innerText()).trim() !== `${pf.scenes.length}手順`)
-      fail(`並列を1つと数えた手順の数が出ない(${await par.locator("[data-pos]").innerText()})`)
+    if ((await par.locator("[data-pos]").innerText()).trim() !== `${psteps.length}手順`) fail(`並列を含む手順の総数が出ない(${await par.locator("[data-pos]").innerText()})`)
     const pov = await openFlow(page, par, ctx.clock)
     await pov.locator("[data-player] [data-progress] button").nth(pk).click()
     const lit = await until(async () => {
