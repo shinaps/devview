@@ -335,7 +335,7 @@ function ApiConditions({ auth, cache, shared = false }: Conditions & { shared?: 
           {label}
           <ChevronDown className="size-3.5" />
         </PopoverTrigger>
-        <PopoverContent align={shared ? "start" : "end"} aria-label={label} className="p-4">
+        <PopoverContent align={shared ? "start" : "end"} aria-label={label} className="w-max max-w-[min(32rem,var(--available-width))] p-4">
           {details}
         </PopoverContent>
       </Popover>
