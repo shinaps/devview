@@ -147,6 +147,9 @@ function partsOf(mdFile: string, caseName: string) {
         else add(b.lang === "mermaid" ? (/sequenceDiagram/.test(b.text) ? "シーケンス図" : "Mermaid") : (GONE[b.lang] ?? "コードブロック"))
         break
       }
+      case "flowchart":
+        add("条件分岐表")
+        break
       case "states":
         add("状態遷移図")
         break

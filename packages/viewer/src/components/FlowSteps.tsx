@@ -167,7 +167,7 @@ const drawnSteps = (steps: Flow["steps"], cont: boolean[], par: boolean[]): Flow
  * バーは時間とともに伸び、手順の区切りを越えると次の手順に変わる(止まって見えて、再生中か迷わないように)。進む・戻る・速さ・バーでの移動と、キーボード(スペースで再生/停止、←→で1手順)で操作できる。
  * 本文では縮図にし、再生の操作は置かない(縮めた図では吹き出しの文字が読めない)。「再生」を押すと大きく見る画面を開いて、そこで再生を始める
  */
-export function FlowSteps({ flow }: { flow: Flow }) {
+export function FlowSteps({ flow, highlight }: { flow: Flow; highlight?: number[] }) {
   const { model } = useSpecData()
   const { scenes, nums, tied, cont, par, durs, starts, total } = useMemo(() => flowPlayback(flow.steps), [flow.steps])
   const drawn = useMemo(() => drawnSteps(flow.steps, cont, par), [flow.steps, cont, par])
@@ -396,6 +396,7 @@ export function FlowSteps({ flow }: { flow: Flow }) {
                   drawn={drawn}
                   par={par}
                   stage={st}
+                  highlight={thumb ? highlight : undefined}
                   scene={pos === null ? undefined : scenes[pos]}
                   pos={pos}
                   many={stages.length > 1}
@@ -525,6 +526,7 @@ function Stage({
   drawn,
   par,
   stage,
+  highlight,
   scene,
   pos,
   many,
@@ -534,6 +536,7 @@ function Stage({
   drawn: Flow["steps"]
   par: boolean[]
   stage: StageData
+  highlight?: number[]
   scene?: number[]
   pos: number | null
   many: boolean
@@ -547,13 +550,13 @@ function Stage({
       nums: stage.nums,
       edges: stage.edges,
       order: stage.order,
-      active: here?.map((i) => i - stage.a),
+      active: (here ?? highlight?.filter((i) => i >= stage.a && i < stage.b))?.map((i) => i - stage.a),
       // 説明の吹き出しは、場面の最初の手順の線(自分自身への手順ならそのコンポーネント)に付ける
       bubble: here
         ? { step: here[0] - stage.a, content: <SceneBody key={here[0]} flow={flow} scene={here} nums={stage.nums} first={stage.a} sceneNo={pos!} parallel={par[here[0]]} /> }
         : undefined,
     }),
-    [flow, drawn, par, stage, here, pos],
+    [flow, drawn, par, stage, here, pos, highlight],
   )
   return (
     <div data-stage={`${stage.sa + 1}-${stage.sb}`} data-current={current || undefined} className="grid gap-1.5">

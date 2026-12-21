@@ -49,6 +49,8 @@ import { ExpandCtx, onLeaveOverlays, type OpenIntent } from "../lib/overlay"
 import { BucketCard, CardGroupProvider, SharedAccess, sharedAccess, TableCard } from "./Data"
 import { ArchCanvas, type DrillSpec } from "./ArchCanvas"
 import { Compare, FileTree, Stats } from "./Blocks"
+import { DiagramTable } from "./DiagramTable"
+import { Decisions } from "./DecisionChart"
 import { StateDiagram } from "./States"
 import { ErDiagram } from "./Er"
 import { ChartBlock, chartLabel } from "./Charts"
@@ -482,19 +484,37 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
           <Timeline items={b.items} />
         </Part>
       )
+    case "flowchart":
+      return b.otherwise ? (
+        <Part name="flowchart" label="フローチャート" className="text-sm leading-normal">
+          <Decisions checks={b.checks} otherwise={b.otherwise} />
+        </Part>
+      ) : null
     case "states": {
       const part = (
         <Part name="states" label="状態遷移図" className="leading-normal">
           {/* 結んだ列(column:)のチップは、図の題として枠の左上に置く。押すとその列のテーブルへ移る(列の札から図へ移るのと対になる) */}
-          <StateDiagram
-            edges={b.edges}
-            corner={
-              b.column && (
-                <div data-states-column-chip className="flex">
-                  <ColumnLink id={b.column} />
-                </div>
-              )
-            }
+          <DiagramTable
+            label="状態遷移図"
+            rows={b.edges}
+            columns={[
+              { label: "現在の状態", cell: (e) => (e.from === "[*]" ? "開始" : e.from) },
+              { label: "イベント", cell: (e) => e.label || "—" },
+              { label: "遷移先", cell: (e) => (e.to === "[*]" ? "終了" : e.to) },
+            ]}
+            diagram={(index) => (
+              <StateDiagram
+                selected={index === undefined ? undefined : b.edges[index]}
+                edges={b.edges}
+                corner={
+                  b.column && (
+                    <div data-states-column-chip className="flex">
+                      <ColumnLink id={b.column} />
+                    </div>
+                  )
+                }
+              />
+            )}
           />
         </Part>
       )

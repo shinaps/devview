@@ -3,11 +3,11 @@ import { createPortal } from "react-dom"
 import { registerStage, type Stage } from "@/lib/capture"
 import { WIDE } from "@/lib/fit"
 import { imageWidth } from "@/lib/measure"
-import { OrientCtx, OverlayCtx, STAGE_SCREEN_H, StagedCtx, type Orient } from "@/lib/overlay"
+import { FigureOnlyCtx, OrientCtx, OverlayCtx, STAGE_SCREEN_H, StagedCtx, type Orient } from "@/lib/overlay"
 import { NoTools } from "@/components/PartTools"
 import { cn } from "@/lib/utils"
 
-type Job = { id: number; width: number; overlay: number | null; orient: { orient: Orient; register: () => void } }
+type Job = { figure: boolean; id: number; width: number; overlay: number | null; orient: { orient: Orient; register: () => void } }
 const noop = () => {}
 const DOC_ORIENT = { orient: "auto" as Orient, register: noop }
 let seq = 0
@@ -32,6 +32,7 @@ export function useCaptureStage(part: RefObject<HTMLElement | null>, children: R
       const pinned = frame && frame.orient !== "auto"
       const job: Job = {
         id: ++seq,
+        figure: !!frame,
         width: frame ? WIDE.width : (width ?? imageWidth()),
         overlay: pinned ? WIDE.height : null,
         orient: pinned ? { orient: frame.orient, register: noop } : DOC_ORIENT,
@@ -63,7 +64,9 @@ export function useCaptureStage(part: RefObject<HTMLElement | null>, children: R
             <OverlayCtx value={j.overlay}>
               <OrientCtx value={j.orient}>
                 <div ref={(el) => void (el && mounted.current.get(j.id)?.(el))} className={cn("relative", className)}>
-                  <NoTools>{children}</NoTools>
+                  <FigureOnlyCtx value={j.figure}>
+                    <NoTools>{children}</NoTools>
+                  </FigureOnlyCtx>
                 </div>
               </OrientCtx>
             </OverlayCtx>

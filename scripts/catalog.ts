@@ -1,5 +1,5 @@
 import { fileEndpoint } from "../catalog/file-response.ts"
-// 部品ガイドと、文書として通して読める作例を1枚の HTML にまとめる。
+// 公式ガイドには部品一覧と使い方だけを収録する。
 // 書き方と描かれ方の正本は catalog/parts.md(書き手のエージェントの資料)。書き出す文書は scripts/catalog-doc.ts がそこから組み立てる。
 // 中身のデータはサンプルのデータを借りる(データを二重に持たない)。
 // pnpm catalog [-o out.html] [--flat]。parts.md そのもの(書き方を含む全部)が check を通ることも確かめる。smoke も書き出す
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { documentData, inlineData, withDocumentData, withCatalogImage } from "../packages/cli/src/html.ts"
 import { docImages, parseDoc } from "../packages/schema/src/index.ts"
-import { officialSite } from "./guide-pages.ts"
+import { officialSite, siteBody } from "./guide-pages.ts"
 
 import { catalogDoc, catalogItems, flattenSelects } from "./catalog-doc.ts"
 
@@ -50,7 +50,7 @@ if (flat) {
     recommend: 2,
     reason: "月額と待ち時間の両方を小さくでき、手間も1週間で済むため。",
   })
-} else delete spec.questions
+}
 const [sign, register] = spec.endpoints
 register.auth = "セッション（Cookie）"
 register.summary = "アップロードした写真を登録し、写真の ID と登録日時を返します。"
@@ -292,9 +292,8 @@ const keep = new Set(borrowed.map((v: { id: string }) => v.id))
 spec.models = JSON.parse(JSON.stringify(spec.models), (k, v) => (k === "attach" && !keep.has(v) ? undefined : v))
 spec.views.push(...borrowed)
 // 各見本から開けるのはカタログ本文に配置した要素だけ。元のレビュー文書の参照は変更しない。
-delete spec.impacts
-delete spec.decisions
-delete spec.assumptions
+spec.impacts[0].targets = ["photos.thumb_key", "thumbs"]
+spec.decisions[0].targets = ["files"]
 delete spec.review.focus
 const storyIds = new Set(spec.stories.map((x: { id: string }) => x.id))
 delete spec.stories
@@ -319,8 +318,8 @@ try {
   writeFileSync(file, JSON.stringify(spec))
   // 文書は JSON と同じ名前の .md から読まれる。書き手が読む parts.md は全部 check を通し、書き出しは描かれ方だけの文書にする
   writeFileSync(md, parts)
-  // 「ページ」の見本の続きのページ(catalog.detail.md)。部品カタログは1つ目のページに全部の部品を並べ、続きのページは移る見本だけ
-  copyFileSync(join(root, "catalog/page-detail.md"), join(dir, "catalog.detail.md"))
+  // ページ移動の見本には実際のガイドを使い、目次に見本専用の章を増やさない。
+  writeFileSync(join(dir, "catalog.site.md"), siteBody())
   // スクリーンショットの見本の画像は文書からの相対パスで指すので、一時の文書の隣にも置く
   const images = docImages(parseDoc(parts))
   for (const x of images) {
@@ -331,23 +330,12 @@ try {
   if (!bundled) execFileSync(process.execPath, [cli, "check", file], { stdio: "inherit" })
   // --flat は項目のまとまりの項目を全部並べる(smoke が全部の見本の描かれ方を確かめる書き出し)
   writeFileSync(md, flat ? flattenSelects(catalogDoc(parts)) + readFileSync(join(root, "scripts/fixtures/catalog-extra.md"), "utf8") : catalogDoc(parts))
-  if (!flat) writeFileSync(file, JSON.stringify({ ...spec, review: undefined, layout: officialSite(catalogItems(parts)) }))
+  if (!flat) writeFileSync(file, JSON.stringify({ ...spec, layout: officialSite(catalogItems(parts)) }))
   // 配布用には、ビルドした人が個別に取得した公式アイコンや外部サイトの画像を混ぜない。
-  execFileSync(
-    process.execPath,
-    [
-      cli,
-      "publish",
-      file,
-      ...(flat ? [] : [join(root, "examples/cloudflare-upload.json"), join(root, "examples/order-payments.md"), join(root, "catalog/serve.md"), join(root, "catalog/runbook.md")]),
-      "-o",
-      out,
-    ],
-    {
-      stdio: bundled ? "pipe" : "inherit",
-      env: bundled ? { ...process.env, DEVVIEW_PREVIEWS: "0", DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
-    },
-  )
+  execFileSync(process.execPath, [cli, "publish", file, "-o", out], {
+    stdio: bundled ? "pipe" : "inherit",
+    env: bundled ? { ...process.env, DEVVIEW_PREVIEWS: "0", DEVVIEW_LINK_ICONS: "0", DEVVIEW_ICONS: join(dir, "icons") } : process.env,
+  })
   if (!flat) {
     const template = readFileSync(out, "utf8")
     // 配布用の見本はネットワークに依存せず、公式ページと同じ画像を埋め込む。

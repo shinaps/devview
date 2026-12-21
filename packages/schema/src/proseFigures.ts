@@ -108,7 +108,7 @@ const STEP_HEAD = new RegExp(`^(?:${ENTITY.source})\\s*(?:から|で|に|へ|が
 const acts = (s: string) => STEP_HEAD.test(s.trim()) || (RELATION.test(s) && entities(s).size >= 1)
 
 /**
- * しきい値。examples・fixtures・parts.md・page-detail.md で数えた一番大きい値より上に置く(誤って知らせると、書き手は要らない図を足す)。
+ * しきい値。examples・fixtures・parts.md・docs/site.md で数えた一番大きい値より上に置く(誤って知らせると、書き手は要らない図を足す)。
  * 評価のケースの材料(evals/cases の各 context)では、手順を番号で並べた現行の処理(6段)・影響の数の並び(7つ)などに掛かる。
  * - 矢印は1文で4段(見本の最大は3段。前後の値・改名は2段)
  * - 順を言う語は1つのまとまりに4つ(見本の最大は2つ。「まず…次に…」は短い説明に普通に出る)

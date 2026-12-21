@@ -229,7 +229,7 @@ const stateCost = (l: Laid) => costs.get(l) ?? costs.set(l, readCost(l.edges.map
  * 状態遷移図(```states)。状態を箱、きっかけを矢印のラベルにして左から右へ並べる。
  * 画面の状態・ジョブの状態・データの状態のように、「どの状態から何をするとどこへ行くか」を一目で見せる
  */
-export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: ReactNode }) {
+export function StateDiagram({ edges, corner, selected }: { edges: StateEdge[]; corner?: ReactNode; selected?: StateEdge }) {
   const fonts = useFontsVersion()
   const { model } = useSpecData()
   const top = corner ? CORNER_H : 0
@@ -252,10 +252,12 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
     },
   )
   // 指を置いた・選んだ状態。その状態に入る線と出る線を濃く太くし、ほかを薄くする(線の多い図で、どこから来てどこへ行けるかを追えるように。構成図・ER図と同じ動き)
-  const [on, setOn] = useState<string | null>(null)
+  const [hover, setOn] = useState<string | null>(null)
+  const focus = hover === null && selected ? pseudo([selected])[0] : undefined
+  const on = hover ?? focus?.to ?? null
   // キーボードで状態を選べるのは大きく見る画面だけ(本文の縮図は、押すと大きく見る画面を開く1つのボタンとして選ぶ)
   const thumb = useZoomFrameHeight() === null
-  const lit = (e: { from: string; to: string }) => on === null || e.from === on || e.to === on
+  const lit = (e: { from: string; to: string }) => (focus ? e.from === focus.from && e.to === focus.to : on === null || e.from === on || e.to === on)
   if (!laid)
     return (
       <div ref={ref} data-capture-busy className={cn(panelClass, "h-40")}>
@@ -362,7 +364,7 @@ export function StateDiagram({ edges, corner }: { edges: StateEdge[]; corner?: R
                       width={n.w}
                       height={NODE_H}
                       rx={NODE_R}
-                      className={cn("fill-raised", on === n.id ? "stroke-ink" : "stroke-line-2")}
+                      className={cn("fill-raised", on === n.id ? "stroke-ink" : "stroke-line-2", focus?.to === n.id && "fill-code-fn/15 stroke-code-fn")}
                       strokeWidth={on === n.id ? 2 : 1.25}
                     />
                     <text x={n.w / 2} y={NODE_H / 2} textAnchor="middle" dominantBaseline="central" className="fill-ink text-sm font-semibold">

@@ -24,6 +24,8 @@
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
 | `flow` | 手順図 | データか囲みの JSON の `flows` と `devview F-n`、書けること: 分岐(`when`・`end`)・時刻(`timer`)・並列(`parallel`)・長い流れ |
+| `flowchart` | 条件分岐表 | `flowchart` の囲みに条件を優先順で書き、最後に「すべてはい」の行 |
+| `journey` | ユーザージャーニー | `journey` の囲み |
 | `timeline` | タイムライン | `timeline` の囲み |
 | `trace` | トレース | `trace` の囲み |
 
@@ -67,7 +69,18 @@
 
 | キー | 名前 | 書き方 |
 | --- | --- | --- |
+| `directory` | 比較一覧 | `directory` の囲みに列と候補ごとの詳細 |
 | `compare` | 前後の比較 | `compare` の囲み(後ろに左右の見出しと比較条件、中を `---` の行で左右に分ける) |
+
+**設計レビュー**
+
+| キー | 名前 | 書き方 |
+| --- | --- | --- |
+| `questions` | 未決事項 | データの `questions` と `devview questions` |
+| `decisions` | 判断 | データの `decisions` と `devview decisions` |
+| `impacts` | 影響 | データの `impacts` と `devview impacts` |
+| `review` | 実装レビュー | データの `review` と `devview review` |
+| `assumptions` | 前提 | データの `assumptions` と `devview assumptions` |
 
 **発表・デモ**
 

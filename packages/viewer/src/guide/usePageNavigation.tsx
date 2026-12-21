@@ -219,13 +219,16 @@ export function usePageNavigation(heads: DocHeading[]) {
     // キーボードでも Enter を繰り返せるよう、ページ送りにフォーカスを残す。
     if ((a.rel !== "prev" && a.rel !== "next") || !next.search) main.current?.focus({ preventScroll: true })
   }
-  const navigation =
-    !item && !guide.pages.some((p) => p.nav) ? undefined : (
-      <>
-        <TopNav guide={guide} active={!browsing && item ? gallery?.key : active} />
-        {!browsing && item && <PartPager guide={guide} index={guide.items.indexOf(item)} />}
-      </>
+  const navigation = !guide.pages.some((p) => p.nav) ? (
+    native ? undefined : (
+      <span className="text-sm font-semibold">{guide.title}</span>
     )
+  ) : (
+    <>
+      <TopNav guide={guide} active={!browsing && item ? gallery?.key : active} />
+      {!browsing && item && <PartPager guide={guide} index={guide.items.indexOf(item)} />}
+    </>
+  )
   const field = (
     <div className="relative ml-auto flex min-w-0 max-w-xs flex-1 items-center @max-[22.5rem]/bar:order-last @max-[22.5rem]/bar:basis-full @max-[22.5rem]/bar:mb-2">
       <Search className="pointer-events-none absolute left-3 size-4 text-faint" />

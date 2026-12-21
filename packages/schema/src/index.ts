@@ -25,6 +25,8 @@ export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./proseFigures.ts"
 import { conclusionIssues } from "./conclusion.ts"
+import { parseFlowchart } from "./flowchart.js"
+export * from "./flowchart.js"
 import { parseProgress } from "./progress.js"
 export * from "./progress.js"
 import { parseCalendar } from "./calendar.js"
@@ -1320,6 +1322,7 @@ export type DocBlock = (
     }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
   | { type: "preview"; url: string; title: string; description: string; line: number }
+  | ReturnType<typeof parseFlowchart>
   | ReturnType<typeof parseProgress>
   | ReturnType<typeof parseCalendar>
   | LaneBlock
@@ -1731,6 +1734,7 @@ const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
   gantt: "ガントチャート",
   journey: "ユーザージャーニー",
   gitgraph: "ブランチ図",
+  flowchart: "条件分岐表",
   states: "状態遷移図",
   tree: "ファイルツリー",
   arch: "構成図",
@@ -2339,6 +2343,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
                   : { type: "embed", ids: words, line },
       )
     else if (lang === "preview") out.push({ type: "preview", url: rest.trim(), title: body[0]?.trim() ?? "", description: body.slice(1).join(" ").trim(), line })
+    else if (lang === "flowchart") out.push(parseFlowchart(body, words, line))
     else if (lang === "progress") out.push(parseProgress(body, words, line))
     else if (lang === "calendar") out.push(parseCalendar(body, words, line))
     else if (lang === "timeline")
@@ -4465,7 +4470,7 @@ export function validate(raw: unknown): Validation {
         need(!!b.title, at, "preview の本文の1行目にサイトの名前を書いてください")
         need(url?.protocol === "https:" && !url.username && !url.password, at, "preview の後に HTTPS のサイトURLを指定してください")
       }
-      if (b.type === "calendar" || b.type === "progress") errors.push(...b.issues)
+      if (b.type === "calendar" || b.type === "progress" || b.type === "flowchart") errors.push(...b.issues)
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure" && (b.figure.kind === "pie" || b.figure.kind === "sankey"))
         need(!!b.figure.unit, at, "量の列に「費用(万円)」のように単位を書いてください。円グラフの割合はすべての値に % を付けても表せます")

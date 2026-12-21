@@ -72,7 +72,7 @@ export function proseFigureChecks(root, fail) {
       .filter((f) => f.endsWith(".md"))
       .map((f) => `scripts/fixtures/${f}`),
     "catalog/parts.md",
-    "catalog/page-detail.md",
+    "docs/site.md",
   ]
   for (const f of files)
     for (const x of proseFigures(empty, [parseDoc(readFileSync(join(root, f), "utf8"))]))

@@ -6,7 +6,7 @@
 
 [![DevView の部品ガイド。図や表の表示例を選んで試せます](docs/guide.png)](https://shinaps.github.io/devview/?part=components)
 
-[部品一覧](https://shinaps.github.io/devview/?part=components) · [ライブラリ](https://shinaps.github.io/devview/?part=library) · [使い方](https://shinaps.github.io/devview/?part=start) · [React・Vue の操作デモ](https://shinaps.github.io/devview/?part=live) · [実装レビューの例](https://shinaps.github.io/devview/?doc=photo-upload)
+[部品一覧](https://shinaps.github.io/devview/?part=components) · [ライブラリ](https://shinaps.github.io/devview/?part=library) · [使い方](https://shinaps.github.io/devview/?part=start) · [React・Vue の操作デモ](https://shinaps.github.io/devview/?part=live) · [実装レビューの例](https://shinaps.github.io/devview/?part=review)
 
 ## エージェント向け: インストール手順
 

@@ -73,6 +73,8 @@ function blockPart(b: DocBlock, ids: Map<string, string>): Part[] {
       return [{ key: "er", ...at }]
     case "list":
       return [{ key: "list", ...at, note: b.what }]
+    case "flowchart":
+      return [{ key: b.type, ...at, note: `条件 ${b.checks.length}` }]
     case "states":
       return [{ key: "states", ...at, note: `遷移 ${b.edges.length}${b.column ? `・${b.column}` : ""}` }]
     case "chart":

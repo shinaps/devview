@@ -11,6 +11,7 @@ export const useOverlayHeight = () => useContext(OverlayCtx)
  * 写し台(画像のための描き直し。components/CaptureStage)の中なら、画面の高さの代わりに使う高さ(px)。外なら null。
  * 本文の縮図の高さの上限は画面の高さで変わるので、写しでは決まった高さにする(どの画面で作っても同じ画像になるように。CLI の画面の高さと同じ)
  */
+export const FigureOnlyCtx = createContext(false)
 export const StagedCtx = createContext<number | null>(null)
 export const STAGE_SCREEN_H = 1000
 

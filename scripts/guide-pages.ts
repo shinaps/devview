@@ -124,30 +124,12 @@ await writeFile("orders.png", image)`,
     {
       key: "site",
       title: "ページの構成",
-      parent: "start",
       group: "使い方",
       description: "ナビゲーションと検索付きの HTML を作る",
-      source: read("docs/site.md")
-        .split("\n")
-        .slice(1)
-        .join("\n")
-        .replace(/^\[weekly\.md\].*$/m, () =>
-          ["### weekly.md", "````markdown\n" + read("catalog/site/weekly.md") + "\n````", "### weekly.json", "````json\n" + read("catalog/site/weekly.json") + "\n````"].join(
-            "\n\n",
-          ),
-        ),
     },
-    { key: "examples", title: "作例" },
     { key: "changelog", title: "更新履歴", description: "最近の変更と改善", source: updates.map((entry) => "## " + entry).join("\n\n") },
   ]
 }
-
-const examples = [
-  ["photo-upload", "実装レビュー", "写真送信の設計と実装の差分"],
-  ["order-payments", "注文と決済", "注文から決済までのシステム構成"],
-  ["serve", "DevView の自動更新", "保存から画面更新までの流れ"],
-  ["runbook", "リリース手順", "公開前の確認と切り戻しの判断"],
-]
 
 const demos = [
   ["trace", "性能分析", "注文履歴の取得に、全体の 500 ms のうち 380 ms かかっています。"],
@@ -167,23 +149,9 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
   const pages = manuals()
   for (const page of pages) {
     if (integrations.links.some((l) => l.to === page.key)) page.group = "外部連携"
-    if (page.group || methods.links.some((l) => l.to === page.key)) page.parent = "start"
     switch (page.key) {
       case "start":
-        page.nav = "使い方"
         page.sections = [methods, { type: "links", links: links("site") }, integrations]
-        break
-      case "examples":
-        page.nav = "作例"
-        page.sections = [
-          {
-            type: "cards",
-            links: [
-              { to: "deck", title: "技術発表", description: "そのテスト、本当にブラウザで動かす必要ありますか？" },
-              ...examples.map(([id, title, description]) => ({ to: "doc:" + id, title, description })),
-            ],
-          },
-        ]
         break
       case "cli":
         page.sections = [
@@ -192,7 +160,7 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
         ]
         break
       case "skills":
-        page.sections = [{ type: "cards", links: links("examples", "github") }]
+        page.sections = [{ type: "cards", links: links("components", "github") }]
         break
       case "library":
         page.sections = [{ type: "cards", links: links("slack", "workers") }]
@@ -206,7 +174,6 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
     key: "",
     title: "概要",
     heading: "DevView",
-    nav: "概要",
     source: "設計やレビューを、図表を操作できる HTML に。集計結果は画像にして共有できます。",
     sections: [
       { type: "actions", links: links("start", "components") },
@@ -225,17 +192,16 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
   return [
     home,
     ...pages,
-    { key: "components", title: "部品一覧", nav: "部品一覧", gallery: true, divider: "基本機能", description: "部品カタログ" },
+    { key: "components", title: "部品一覧", gallery: true, divider: "基本機能", description: "部品カタログ" },
     ...recipes.map(({ key, title, description }): GuidePage => ({
       key: "recipe-" + key,
       keywords: [key],
       title,
       description,
       group: "分析レシピ",
-      parent: "start",
       source: command("recipe " + key),
       sections: [
-        { type: "actions", links: [{ to: "cli", title: "CLI の使い方" }, ...(key === "layers" ? [{ to: "doc:serve", title: "保存からブラウザ更新までの手順図" }] : [])] },
+        { type: "actions", links: [{ to: "cli", title: "CLI の使い方" }] },
         { type: "markdown", title: "実行例 · DevView", source: splitTitle(read("catalog/recipes/" + key + ".md")).body.replace(/^devview recipe /gm, latestCommand + " recipe ") },
       ],
     })),
@@ -245,7 +211,7 @@ export function guidePages(items: GuideItem[]): GuidePage[] {
 export function officialSite(items: GuideItem[]): Guide {
   return {
     title: "DevView",
-    description: "図表を含む HTML 文書や画像を作る DevView の使い方。Skills、CLI、ライブラリ、外部連携、部品と作例。",
+    description: "図表を含む HTML 文書や画像を作る DevView の使い方。Skills、CLI、ライブラリ、外部連携、部品一覧。",
     repository: "https://github.com/shinaps/devview",
     pages: guidePages(items),
     items: items.map((i) => ({
@@ -254,3 +220,8 @@ export function officialSite(items: GuideItem[]): Guide {
     })),
   }
 }
+
+export const siteBody = () =>
+  read("docs/site.md").replace(/^\[weekly\.md\].*$/m, () =>
+    ["### weekly.md", "````markdown\n" + read("catalog/site/weekly.md") + "\n````", "### weekly.json", "````json\n" + read("catalog/site/weekly.json") + "\n````"].join("\n\n"),
+  )

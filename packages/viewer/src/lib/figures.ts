@@ -158,6 +158,7 @@ export function figureParts(model: Model, choose: ReadonlyMap<number, number> = 
       case "chart":
       case "trace":
       case "timeline":
+      case "flowchart":
       case "states":
       case "tree":
       case "stats":
