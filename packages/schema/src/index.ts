@@ -1,4 +1,4 @@
-import { ResponseUnion, unionType, responseShape, unionAdvice } from "./responseUnion.ts"
+import { ResponseUnion, unionType, responseShape, unionAdvice, nestedUnionAdvice, checkUnionValue } from "./responseUnion.ts"
 export * from "./responseUnion.ts"
 export * from "./site.js"
 import { layout, parseSite } from "./site.js"
@@ -568,6 +568,15 @@ export const Field = z.object({
   },
 })
 
+const ResponseField = Field.extend({
+  union: doc(ResponseUnion.optional(), "レスポンス本文の子オブジェクトの判別可能なユニオン。type は union.name またはその配列。fields と排他"),
+  get fields() {
+    return z.array(ResponseField).optional().meta({ doc: "中身を入れ子で" })
+  },
+})
+
+type ResponseField = z.infer<typeof ResponseField>
+
 const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "query", "mutation", "subscription", "rpc", "event"])
 // 「すべてのメソッド」は ANY。ルーターの書き方(`*`・`all`)で書いても同じに読む
 const Method = z.preprocess((v) => (v === "*" || v === "all" || v === "ALL" ? "ANY" : v), MethodName)
@@ -613,10 +622,10 @@ export const Endpoint = z.object({
         union: doc(ResponseUnion.optional(), "判別キーで形が変わる本文。分岐ごとに項目と例を指定"),
         noBody: z.literal(true).optional(),
         example: z.json().optional(),
-        fields: z.array(Field).default([]),
+        fields: z.array(ResponseField).default([]),
       })
       .optional(),
-    "返すもの。`event` 以外は status と example（分岐があれば union）を書く。本文なしなら example の代わりに noBody: true",
+    "返すもの。`event` 以外は status と example を書く。応答直下で分岐するときだけ example の代わりに union を使う。本文なしなら example の代わりに noBody: true",
   ),
   // HTTP の数字を持たない API(tRPC のエラーコードなど)もあるので、status と code はどちらか一方でよい(両方ないものは check が知らせる)
   errors: doc(
@@ -785,6 +794,23 @@ export type Story = z.infer<typeof Story>
 export type Flow = z.infer<typeof Flow>
 type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
+/** 本文と書き出しで同じ順に、分岐するオブジェクトとその位置を取り出す。 */
+export function responseUnions(response: Endpoint["response"]) {
+  if (response?.union) return [{ path: "", union: response.union }]
+  return responseUnionsIn(response?.fields ?? [])
+}
+function responseUnionsIn(items: ResponseField[]) {
+  const result: { path: string; union: ResponseUnion }[] = []
+  function collect(fields: ResponseField[], prefix: string) {
+    for (const f of fields) {
+      const path = prefix + f.name + (f.type.endsWith("[]") ? "[]" : "")
+      if (f.union) result.push({ path, union: f.union })
+      if (f.fields) collect(f.fields, path + ".")
+    }
+  }
+  collect(items, "")
+  return result
+}
 export type Field = z.infer<typeof Field>
 export type Column = z.infer<typeof Column>
 export type IndexDef = z.infer<typeof IndexDef>
@@ -1969,12 +1995,10 @@ export const highlightedCodes = (spec: Spec, blocks = specBlocks(spec)): { path:
   for (const table of spec.data.tables) collect(table.columns)
   return [
     ...spec.endpoints.flatMap(({ response }) =>
-      response?.union
-        ? [
-            { path: fencePath("ts"), text: unionType(response.union) },
-            ...response.union.variants.map((v) => ({ path: fencePath("json"), text: JSON.stringify(v.example, null, 2) })),
-          ]
-        : [],
+      responseUnions(response).flatMap(({ union }) => [
+        { path: fencePath("ts"), text: unionType(union) },
+        ...union.variants.map((v) => ({ path: fencePath("json"), text: JSON.stringify(v.example, null, 2) })),
+      ]),
     ),
     ...allBlocks([...blocks, ...details]).flatMap((b) => (b.type === "diff" ? sides(b.code) : b.type === "code" && b.lang ? [{ path: fencePath(b.lang), text: b.text }] : [])),
   ]
@@ -3179,7 +3203,10 @@ export function validate(raw: unknown): Validation {
   for (const issue of unknown) {
     if (covered(issue.path)) continue
     // Zod が未知のキーを捨てる前の入力から、分岐の定義を通常応答として失う事故を拾う。
-    if (/^endpoints\.\d+\.response\.(?:discriminatedUnion|variants|discriminator)$/.test(issue.path)) errors.push({ path: issue.path, message: unionAdvice })
+    if (/^endpoints\.\d+\.response\.(?:fields\.\d+\.)*(?:discriminatedUnion|variants|discriminator)$/.test(issue.path))
+      errors.push({ path: issue.path, message: issue.path.includes(".fields.") ? nestedUnionAdvice : unionAdvice })
+    else if (/^endpoints\.\d+\.(?:request|fields|errors\.\d+\.headers)\.\d+(?:\.fields\.\d+)*\.union$/.test(issue.path))
+      errors.push({ path: issue.path, message: "項目の union はレスポンス本文で使ってください" })
     else warnings.push(issue)
   }
   checkDiagrams(spec, errors, warnings)
@@ -3318,7 +3345,7 @@ export function validate(raw: unknown): Validation {
     })
   })
   // 任意の親が省略されたときは子を要求しない。配列は各要素で必須項目を確かめる。
-  const checkExample = (fields: Field[], value: unknown, path: string) => {
+  const checkExample = (fields: ResponseField[], value: unknown, path: string) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       need(false, path, "項目を含むオブジェクトを書いてください")
       return
@@ -3335,10 +3362,44 @@ export function validate(raw: unknown): Validation {
         need(!!f.null, at, `「${f.name}」には null 以外の値を書いてください`)
         continue
       }
+      if (f.union) {
+        const union = f.union
+        const check = (item: unknown, path: string) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) return need(false, path, "分岐するオブジェクトを書いてください")
+          checkUnionValue(union, item as Record<string, unknown>, (key, message) => need(false, path + "." + key, message))
+        }
+        if (f.type.endsWith("[]")) {
+          if (Array.isArray(child)) child.forEach((item, j) => check(item, at + "." + j))
+          else need(false, at, "配列を書いてください")
+        } else check(child, at)
+        continue
+      }
       if (!f.fields?.length) continue
+      if (f.type.endsWith("[]") !== Array.isArray(child) && responseUnionsIn(f.fields).length) {
+        need(false, at, f.type.endsWith("[]") ? "配列を書いてください" : "オブジェクトを書いてください")
+        continue
+      }
       if (Array.isArray(child)) child.forEach((item, j) => checkExample(f.fields!, item, at + "." + j))
       else checkExample(f.fields, child, at)
     }
+  }
+  const checkResponseFields = (fields: ResponseField[], path: string, prefix = "", active = true) => {
+    const shape = active && responseShape(fields)
+    if (shape)
+      errors.push({
+        path: path + ".union",
+        message: prefix + shape.key + " の値によって " + shape.field + " の有無が変わります。" + (prefix ? nestedUnionAdvice : unionAdvice),
+      })
+    fields.forEach((f, i) => {
+      const p = path + ".fields." + i
+      const body = active && (f.in ?? "body") === "body" && f.change !== "removed"
+      if (f.union) {
+        need(body, p + ".union", "項目の union はレスポンス本文で使ってください")
+        need(!f.fields, p + ".fields", nestedUnionAdvice)
+        need(f.type === f.union.name || f.type === f.union.name + "[]", p + ".type", "型名は " + f.union.name + " または " + f.union.name + "[] にしてください")
+      }
+      if (f.fields) checkResponseFields(f.fields, p, prefix + f.name + (f.type.endsWith("[]") ? "[]." : "."), body)
+    })
   }
   spec.endpoints.forEach((e, i) => {
     need(!!e.path.trim(), `endpoints.${i}.path`, "API のパス、手続き名かトピックを書いてください")
@@ -3393,9 +3454,8 @@ export function validate(raw: unknown): Validation {
             "union の項目と例は common と variants に書き、response.fields・example・noBody は外してください",
           )
         } else {
-          const shape = responseShape(e.response.fields)
-          if (shape) errors.push({ path: `endpoints.${i}.response.union`, message: `${shape.key} の値によって ${shape.field} の有無が変わります。${unionAdvice}` })
-          else checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
+          checkResponseFields(e.response.fields, `endpoints.${i}.response`)
+          checkBody(e.response.fields, e.response.example, e.response.noBody, "response.example")
         }
       }
       need(e.payloadExample === undefined, `endpoints.${i}.payloadExample`, "payloadExample はイベントだけで使います")
@@ -4268,7 +4328,7 @@ export function validate(raw: unknown): Validation {
           })
         continue
       }
-      if (x.kind === "endpoint" && !placed.has(x.id) && spec.endpoints.some((e) => e.id === x.id && e.response?.union)) {
+      if (x.kind === "endpoint" && !placed.has(x.id) && spec.endpoints.some((e) => e.id === x.id && responseUnions(e.response).length > 0)) {
         errors.push({
           path: x.path,
           message: `[[${x.id}]] は名前だけを表示します。判別キーと全分岐の型・例を表示するため、本文に次の2行を置いてください。\n\`\`\`devview ${x.id}\n\`\`\``,

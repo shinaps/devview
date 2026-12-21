@@ -2,7 +2,7 @@ import { ChevronDown, Settings2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { FieldDescription } from "./FieldDescription"
-import { type Endpoint, type Field, type ResponseUnion, unionType } from "@shinaps/devview-schema"
+import { type Endpoint, type Field, type ResponseUnion, responseUnions, unionType } from "@shinaps/devview-schema"
 import { Prose } from "../components/Markdown"
 import { CodeFence } from "@/components/CodeFence"
 import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react"
@@ -260,13 +260,19 @@ function Errors({ errors }: { errors: Endpoint["errors"] }) {
   )
 }
 
-function UnionResponse({ union, status }: { union: ResponseUnion; status: string }) {
+function UnionResponse({ union, status, path }: { union: ResponseUnion; status: string; path: string }) {
   const { discriminator, variants } = union
   return (
     <div data-api-section="response" data-api-example className="col-span-full grid grid-cols-subgrid items-start gap-3">
       <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-2 text-sm">
         <span className="font-semibold">
-          レスポンス <code className="text-new">{status}</code>
+          {path ? (
+            <code className="wrap-anywhere">{path}</code>
+          ) : (
+            <>
+              レスポンス <code className="text-new">{status}</code>
+            </>
+          )}
         </span>
         <span className="ml-2 text-muted-foreground">判別キー</span>
         <code className="font-semibold wrap-anywhere">{discriminator}</code>
@@ -286,7 +292,7 @@ function UnionResponse({ union, status }: { union: ResponseUnion; status: string
             lang="json"
             label={
               <>
-                レスポンス例
+                {path ? "分岐例" : "レスポンス例"}
                 <code className="ml-3 wrap-anywhere">
                   {discriminator} = {JSON.stringify(v.value)}
                 </code>
@@ -427,15 +433,14 @@ export function EndpointCard({ e }: { e: Endpoint }) {
             <ApiSection variant="request" tracks={tracks} noBody={e.requestNoBody} example={e.requestExample}>
               {e.request.length > 0 && <Fields fields={e.request} />}
             </ApiSection>
-            {e.response?.union ? (
-              <UnionResponse union={e.response.union} status={e.response.status} />
-            ) : (
-              e.response && (
-                <ApiSection variant="response" status={e.response.status} tracks={tracks} noBody={e.response.noBody} example={e.response.example}>
-                  {e.response.fields.length > 0 && <Fields fields={e.response.fields} />}
-                </ApiSection>
-              )
+            {e.response && !e.response.union && (
+              <ApiSection variant="response" status={e.response.status} tracks={tracks} noBody={e.response.noBody} example={e.response.example}>
+                {e.response.fields.length > 0 && <Fields fields={e.response.fields} />}
+              </ApiSection>
             )}
+            {responseUnions(e.response).map(({ path, union }) => (
+              <UnionResponse key={path} union={union} path={path} status={e.response!.status} />
+            ))}
           </>
         )}
         {errorGroups.map((errors, i) => (

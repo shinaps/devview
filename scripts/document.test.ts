@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { compileLive, liveExamples } from "../packages/cli/src/live.ts"
-import { Column, Field, highlightedCodes, parseProgress, Spec, validate } from "../packages/schema/src/index.ts"
+import { ResponseUnion, unionType, Column, Field, highlightedCodes, parseProgress, Spec, validate } from "../packages/schema/src/index.ts"
 import { expect, test } from "bun:test"
 import { figureSchemaChecks } from "./smoke-figures.ts"
 import { calcSchemaChecks } from "./smoke-calc.ts"
@@ -128,6 +128,34 @@ test("同名の部品 JSON を足しても本文の ID と題を引き継ぎ、�
   }
 })
 
+test("判別後のオブジェクトと配列は親の判別キーから独立し、子の型と例を照合する", () => {
+  const title = { name: "title", type: "string", required: true }
+  const owner = { name: "owner", type: "object", required: true, fields: [{ name: "id", type: "integer", required: true }] }
+  const event = { name: "event", type: "object", required: true, fields: [title, owner] }
+  const tasks = { name: "tasks", type: "object[]", required: true, fields: [title, { ...owner, required: false, null: true }] }
+  const variants = [
+    { value: "topic", fields: [title], example: { kind: "topic", title: "週報" } },
+    { value: "greeting", fields: [], example: { kind: "greeting" } },
+    { value: "event", fields: [event], example: { kind: "event", event: { title: "定例", owner: { id: 1 } } } },
+    { value: "todo", fields: [tasks], example: { kind: "todo", tasks: [{ title: "確認", owner: null }, { title: "送付" }] } },
+  ]
+  const spec = { name: "Message", discriminator: "kind", variants }
+  const output = unionType(ResponseUnion.parse(spec))
+  expect(output).toContain("event: {")
+  expect(output).toContain("owner?: {")
+  expect(output).toContain("} | null")
+  expect(output).toContain("}[]")
+  expect(ResponseUnion.safeParse({ ...spec, common: [{ ...owner, required: false }] }).success).toBe(true)
+  const bad = (changes: object) => {
+    const parsed = ResponseUnion.safeParse({ ...spec, variants: [variants[0], { ...variants[3], ...changes }] })
+    return parsed.error?.issues.map((i) => i.path.join("."))
+  }
+  expect(bad({ example: { kind: "todo", tasks: [{ title: "確認" }, { title: "送付", owner: { id: "x" } }] } })).toContain("variants.1.example.tasks.1.owner.id")
+  for (const tasks of [null, {}, [null], [{}], [{ title: "確認", extra: true }]]) expect(bad({ example: { kind: "todo", tasks } })).toBeDefined()
+  for (const fields of [undefined, [], [title, title]]) expect(bad({ fields: [{ ...tasks, fields }] })).toContainEqual(expect.stringContaining("variants.1.fields.0.fields"))
+  expect(bad({ fields: [{ ...tasks, type: "string" }] })).toContain("variants.1.fields.0.type")
+})
+
 test("API は送信・応答のそれぞれで本文例と本文なしを区別する", () => {
   const endpoint = { id: "E-1", component: "api", method: "POST", path: "/photos" }
   const issues = (request: object, response: object, doc = "```devview E-1\n```", stories: object[] = []) =>
@@ -151,6 +179,40 @@ test("API は送信・応答のそれぞれで本文例と本文なしを区別�
   expect(issues({ requestNoBody: true }, { union }, "```devview US-1\n```", [{ id: "US-1", who: "利用者", want: "投稿", refs: ["E-1"] }])).toContain("endpoints.0")
   expect(issues({ requestNoBody: true }, { union }, "[[E-1]]")).toContain("endpoints.0")
   expect(issues({ requestNoBody: true }, { union }, "```devview api\n```")).toEqual([])
+  const nested = (value: unknown, field: object = {}, parent: object = {}) => ({
+    fields: [{ name: "data", type: "Data", required: true, fields: [{ name: "result", type: "Result", required: true, union, ...field }], ...parent }],
+    example: { data: { result: value } },
+  })
+  const ok = { status: "ok", size: 2 }
+  const checkNested = (response: object, doc?: string) => issues({ requestNoBody: true }, response, doc)
+  expect(checkNested(nested(ok))).toEqual([])
+  expect(checkNested(nested(ok, {}, { type: "Data[]" }))).toContain("endpoints.0.response.example.data")
+  expect(checkNested(nested(ok, { union: undefined, discriminatedUnion: union }))).toContain("endpoints.0.response.fields.0.fields.0.discriminatedUnion")
+  expect(issues({ request: [{ name: "x", type: "Result", required: true, union }], requestExample: { x: ok } }, { noBody: true })).toContain("endpoints.0.request.0.union")
+  expect(checkNested(nested(null, { null: true }))).toEqual([])
+  expect(checkNested(nested([ok, ok], { type: "Result[]" }))).toEqual([])
+  expect(checkNested(nested(ok), "[[E-1]]")).toContain("endpoints.0")
+  const child = "endpoints.0.response.example.data.result"
+  expect(checkNested(nested([ok, { status: "ok" }], { type: "Result[]" }))).toContain(child + ".1.size")
+  expect(checkNested(nested({ status: "unknown" }))).toContain(child + ".status")
+  expect(checkNested(nested({ ...ok, size: 1.2 }))).toContain(child + ".size")
+  expect(checkNested(nested({ ...ok, extra: 1 }))).toContain(child + ".extra")
+  for (const value of [null, 1, [ok]]) expect(checkNested(nested(value))).toContain(child)
+  const at = "endpoints.0.response.fields.0.fields.0"
+  expect(checkNested(nested(ok, { type: "Other" }))).toContain(at + ".type")
+  expect(checkNested(nested(ok, { fields: [] }))).toContain(at + ".fields")
+  expect(checkNested(nested(ok, { in: "header" }))).toContain(at + ".union")
+  expect(
+    checkNested(
+      nested(ok, {
+        union: undefined,
+        fields: [
+          { name: "status", type: "string", required: true },
+          { name: "size", type: "integer", required: false, desc: "status が ok の場合のみ返す" },
+        ],
+      }),
+    ),
+  ).toContain(at + ".union")
   const key = { name: "status", type: '"ok" | "failed"', required: true }
   for (const desc of ["status が failed の場合のみ true、それ以外は false", "status が failed の場合のみ返却値は true、それ以外は false"])
     expect(issues({ requestNoBody: true }, { fields: [key, { name: "retry", type: "boolean", required: true, desc }], example: { status: "ok", retry: false } })).toEqual([])

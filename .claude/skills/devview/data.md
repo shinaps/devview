@@ -33,7 +33,9 @@
 - API の `auth` はセッション Cookie や Authorization ヘッダーなどの方式を、`cache` は対象と期間や「しない」を記す。同じ並びで共通する値は「共通の通信条件」にまとまる。
 - API の各項目（子項目・イベント・エラーのヘッダを含む）には、仕様を確かめて `required: true`（Required）か `required: false`（Optional）を明記する。パスは必ず true。値に null を許す場合だけ別に `null: true`。例に含まれているだけで必須と推測しない。
 - API の項目とテーブルの列は `desc` を要約にし、必要なら `details` に Markdown で補足する。コード例・`tree`・`stats` を本文と同じ囲みで書ける。オブジェクトの子は `fields`、実際に送受信する値は本文例にも書く。
-- 判別キーで応答が分かれる場合は `response.example` の代わりに `response.union` を使う。`name` は大文字で始まる型名、`discriminator` は判別キー、`common` は共通項目。`variants` に異なる文字列の `value`・固有の `fields`・完全な `example` を2組以上書く。項目は string（候補は `values`）・integer・number・boolean、各項目の `required` は必須。判別キーは項目に重ねない。
+- 応答直下の判別キーで応答が分かれる場合は `response.example` の代わりに `response.union` を使う。`name` は大文字で始まる型名、`discriminator` は判別キー、`common` は共通項目。`variants` に異なる文字列の `value`・固有の `fields`・完全な `example` を2組以上書く。基本型は string（候補は `values`）・integer・number・boolean、各項目の `required` は必須。判別キーは項目に重ねない。
+- 分岐した後にオブジェクトがある場合は `variants[].fields` や `common` の項目に `type: "object"`（配列は `"object[]"`）と子の `fields` を書く。子にも同じ規則を適用する。例も実際の階層を維持する。
+- 子オブジェクトの判別キーなら、親を `response.fields` から `fields` でたどり、対象の項目に同じ形の `union` を置く。その項目の `type` は union.name（配列は末尾に []）とし、同じ項目に fields は置かない。各分岐の example は子単体、response.example は親を含む応答全体。
 - 本文には devview の囲みで対象の ID または api を置き、全分岐の型と例を表示する。
 - 通常の API は送信と応答の本文例を `requestExample` と `response.example` に書く。実データを避け、定義した必須項目を含む架空の例にする。本文のない側だけ `requestNoBody: true` または `response.noBody: true` とする。例えば本文のない取得と応答なら `"requestNoBody": true, "response": { "status": "204", "noBody": true }`。JSON の null は本文に数える。イベントは送信・応答の組を使わず、受け手を必ず書く。
 - サービスが発行し、ほかのサービスが受けるイベント(Kafka・SNS・Pub/Sub など)は、`endpoints` に `method: "event"` で書く。`path` にトピック、`component` に発行するサービス、`consumers` に受けるサービス、`key` に順序のキー、`payloadExample` に実際に送る JSON の架空の例、`fields` にペイロード。

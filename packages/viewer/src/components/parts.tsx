@@ -10,6 +10,7 @@ import {
   type ComponentKind,
   type ComponentStatus,
   type Provider,
+  type ResponseUnion,
 } from "@shinaps/devview-schema"
 import { cva, type VariantProps } from "class-variance-authority"
 import {
@@ -1574,7 +1575,16 @@ export function RefHover({ id, render, children }: { id: string; render: ReactEl
   )
 }
 
-type MiniField = { name: string; type: string; in?: string; change?: ChangeKind; renamedFrom?: string; before?: { name?: string; type?: string }; fields?: MiniField[] }
+type MiniField = {
+  union?: ResponseUnion
+  name: string
+  type: string
+  in?: string
+  change?: ChangeKind
+  renamedFrom?: string
+  before?: { name?: string; type?: string }
+  fields?: MiniField[]
+}
 
 /**
  * 入れ子のフィールドを名前と型だけで小さく並べる(ホバーの概要用)。カードと同じく変更の区分を出す:
@@ -1598,6 +1608,11 @@ function MiniFields({ fields }: { fields: MiniField[] }) {
               <code className={cn("min-w-0 wrap-anywhere text-faint", f.change === "removed" && struck)}>
                 <Was was={oldType}>{f.type}</Was>
               </code>
+              {f.union && (
+                <code className="wrap-anywhere">
+                  {f.union.discriminator} = {f.union.variants.map((v) => JSON.stringify(v.value)).join(" | ")}
+                </code>
+              )}
               {f.in && f.in !== "body" && <span className="text-fine text-faint">{f.in}</span>}
               {f.change && <Pill change={f.change} className="h-4.5" />}
             </div>

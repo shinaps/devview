@@ -1780,13 +1780,26 @@ API の前で、処理の流れを短い文か手順図で1度だけ示します
 { "name": "photo", "type": "Photo", "required": true, "desc": "登録した写真。", "details": "```ts\ntype Photo = {\n  id: string\n  createdAt: string\n}\n```" }
 ```
 
-判別キーで返す項目が変わるときは、`response.union` に型名、判別キー、共通項目と全分岐を書きます。各分岐の例には判別キーと共通の必須項目も含めます。通常の `response.fields`・`example`・`noBody` とは併用しません。
+応答直下の判別キーで返す項目が変わるときは、`response.union` に型名、判別キー、共通項目と全分岐を書きます。各分岐の例には判別キーと共通の必須項目も含めます。通常の `response.fields`・`example`・`noBody` とは併用しません。
 
 ```json
 {"status":"200","union":{"name":"Result","discriminator":"kind","variants":[
   {"value":"success","fields":[{"name":"id","type":"string","required":true}],"example":{"kind":"success","id":"ph_42"}},
   {"value":"failure","fields":[{"name":"reason","type":"string","required":true}],"example":{"kind":"failure","reason":"expired"}}
 ]}}
+```
+
+分岐先の `variants[].fields` や `common` の中にオブジェクトがあれば、`type` に `object`（配列は `object[]`）、子項目に `fields` を指定します。
+
+子オブジェクトで分岐する場合は、その項目に `union` を置きます。親は `fields` でたどり、`response.example` に応答全体、各分岐の `example` に子の値を書きます。`type` は型名とそろえ、配列なら `Result[]` とします。
+
+```json
+{"status":"200","fields":[{"name":"data","type":"Data","required":true,"fields":[
+  {"name":"result","type":"Result","required":true,"union":{"name":"Result","discriminator":"kind","variants":[
+    {"value":"success","fields":[{"name":"id","type":"string","required":true}],"example":{"kind":"success","id":"ph_42"}},
+    {"value":"failure","fields":[{"name":"error","type":"object","required":true,"fields":[{"name":"reason","type":"string","required":true}]}],"example":{"kind":"failure","error":{"reason":"expired"}}}
+  ]}}
+]}],"example":{"data":{"result":{"kind":"success","id":"ph_42"}}}}
 ```
 
 ````select API

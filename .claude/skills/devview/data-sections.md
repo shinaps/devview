@@ -107,10 +107,10 @@
 - `request[]`
 - `requestNoBody`(リクエスト本文がないときだけ true。本文があれば requestExample を書く)
 - `requestExample`(リクエスト本文の JSON 例。実データや認証情報は入れない)
-- `response {status, union, noBody, example, fields}`(返すもの。`event` 以外は status と example（分岐があれば union）を書く。本文なしなら example の代わりに noBody: true)
+- `response {status, union, noBody, example, fields}`(返すもの。`event` 以外は status と example を書く。応答直下で分岐するときだけ example の代わりに union を使う。本文なしなら example の代わりに noBody: true)
 - `errors[]`(`status` と `code` のどちらかは書く。HTTP の数字がない API は `code` だけ)
 
-### `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].response.fields[]`・`endpoints[].errors[].headers[]`
+### `endpoints[].fields[]`・`endpoints[].request[]`・`endpoints[].errors[].headers[]`
 
 - **`name`**
 - `in`(`path` / `query` / `header` / `body` 既定)
@@ -133,20 +133,36 @@
 - `both`(双方向)
 - `change`
 
-### `endpoints[].response.union.common[]`・`endpoints[].response.union.variants[].fields[]`
+### `endpoints[].response.union.common[]`・`endpoints[].response.union.variants[].fields[]`・`endpoints[].response.fields[].union.common[]`
 
 - **`name`**
-- **`type`**(`string` / `number` / `integer` / `boolean`)
+- **`type`**(`string` / `number` / `integer` / `boolean` / `object` / `object[]`)
 - **`required`**
 - `null`
 - `values[]`
 - `desc`
+- `fields[]`(object・object[] の子項目。1件以上必須)
 
-### `endpoints[].response.union.variants[]`
+### `endpoints[].response.union.variants[]`・`endpoints[].response.fields[].union.variants[]`
 
 - **`value`**
 - **`fields[]`**
 - **`example`**
+
+### `endpoints[].response.fields[]`
+
+- **`name`**
+- `in`(`path` / `query` / `header` / `body` 既定)
+- **`type`**
+- **`required`**(項目の省略可否。必ず含めるなら true (Required)、省略できるなら false (Optional)。null の許可とは別に指定する)
+- `null`(null を返す・受けるなら true)
+- `desc`
+- `details`(説明欄に添える Markdown。コード例・ファイルツリー・指標のカードも置ける)
+- `change`
+- `before {type, required, in, null}`(変更(modified)の項目の、変更前の値。変わった属性だけを書く(例: `{ type: "string" }`)。API の表で、前の値を取り消し線で今の値と並べる。名前を変えたときは renamedFrom に書く)
+- `renamedFrom`(名前を変えた項目の、変更前の名前(例: `source` を `payment_method` にしたなら、name は `payment_method`、renamedFrom は `source`)。change は `modified` にする。削除と新規の2行に分けず、1行で「source → payment_method」と出す)
+- `fields[]`(中身を入れ子で)
+- `union {name, discriminator, common, variants}`(レスポンス本文の子オブジェクトの判別可能なユニオン。type は union.name またはその配列。fields と排他)
 
 ### `endpoints[].errors[]`
 
