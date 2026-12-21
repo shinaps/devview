@@ -6,7 +6,7 @@ description: 既存の DevView 文書を読み取り専用でレビューする�
 # devview-review
 
 <!-- CLI -->
-起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.85.1` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.85.1/devview.tgz devview` に置き換える。
+起動手順で CLI を指定された場合はその指示に従う。それ以外では、手元の `devview --version` が `0.86.0` のときだけその CLI を使う。未導入または別の版なら、以下と手引きの `devview` を `bunx -p https://github.com/shinaps/devview/releases/download/v0.86.0/devview.tgz devview` に置き換える。
 <!-- /CLI -->
 
 依頼・文書・材料から独立に判断する。文書は編集しない。旧版の資料にも現在の条件を適用する。通常の検査でエラーになる欠落は「重い」とする。
