@@ -23,6 +23,8 @@ export * from "./diagrams.ts"
 import { issueText, PLACEHOLDER, repairData } from "./schemaIssues.js"
 import { longCellMessage, longCells, proseFigureMessage, proseFigures } from "./proseFigures.ts"
 import { conclusionIssues } from "./conclusion.ts"
+import { parseProgress } from "./progress.js"
+export * from "./progress.js"
 import { parseCalendar } from "./calendar.js"
 export * from "./calendar.js"
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
@@ -1284,6 +1286,7 @@ export type DocBlock = (
     }
   | { type: "image-notes"; alt: string; path: string; notes: ImageNote[]; bad: number[]; line: number }
   | { type: "preview"; url: string; title: string; description: string; line: number }
+  | ReturnType<typeof parseProgress>
   | ReturnType<typeof parseCalendar>
   | LaneBlock
   // 量の図(```pie・```sankey など。figures.ts)。書き間違いは読むときに issues に集める
@@ -1689,6 +1692,7 @@ const REPEAT_BLOCK: Partial<Record<DocBlock["type"], string>> = {
   chart: "グラフ",
   trace: "トレース",
   timeline: "タイムライン",
+  progress: "進捗ボード",
   calendar: "カレンダー",
   gantt: "ガントチャート",
   journey: "ユーザージャーニー",
@@ -2278,6 +2282,7 @@ export function parseDoc(md: string, base = 0): DocBlock[] {
                   : { type: "embed", ids: words, line },
       )
     else if (lang === "preview") out.push({ type: "preview", url: rest.trim(), title: body[0]?.trim() ?? "", description: body.slice(1).join(" ").trim(), line })
+    else if (lang === "progress") out.push(parseProgress(body, words, line))
     else if (lang === "calendar") out.push(parseCalendar(body, words, line))
     else if (lang === "timeline")
       out.push({
@@ -2592,15 +2597,20 @@ export function pageLink(docId: string, href: string): { page: string; hash?: st
   return { page: m[1].slice(docId.length + 1), hash: hash || undefined }
 }
 
-/** 文の中のリンク [文](行き先) の行き先と、その行(文書の行の番号)。画像 ![説明](パス) と、画像を包んだリンクは含めない(画像の規則は imageProblem) */
+// 本文と進捗の状況欄は同じインライン書式で描く。過去の記録も元の行番号で検査する。
+function inlineRows(b: DocBlock) {
+  if (b.type === "md") return b.text.split("\n").map((text, k) => ({ text, line: b.line + k }))
+  if (b.type === "progress") return b.items.flatMap((item) => item.updates.map((u) => ({ text: u.detail, line: u.line })))
+  return []
+}
+
+/** リンクの行き先と文書上の行。本文だけは画像と画像を包むリンクを imageProblem で別に検査する。 */
 export function docLinks(blocks: DocBlock[]): { href: string; line: number }[] {
-  return allBlocks(blocks).flatMap((b) =>
-    b.type === "calendar"
-      ? b.events.flatMap((e) => (e.href ? [{ href: e.href, line: e.line }] : []))
-      : b.type === "md"
-        ? b.text.split("\n").flatMap((l, k) => [...stripInlineCode(l).matchAll(/(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g)].map((m) => ({ href: m[1], line: b.line + k })))
-        : [],
-  )
+  return allBlocks(blocks).flatMap((b) => {
+    if (b.type === "calendar") return b.events.flatMap((e) => (e.href ? [{ href: e.href, line: e.line }] : []))
+    const pattern = b.type === "md" ? /(?<!!)\[(?!!)[^\]]+\]\(([^)\s]+)\)/g : /\[[^\]]*\]\(([^)\s]+)\)/g
+    return inlineRows(b).flatMap(({ text, line }) => [...stripInlineCode(text).matchAll(pattern)].map((m) => ({ href: m[1], line })))
+  })
 }
 
 type Comp = Spec["components"][number]
@@ -2823,7 +2833,7 @@ export function embedGroups(spec: Spec, ids: string[]): EmbedGroup[] {
  */
 function chipRefs(b: DocBlock): { id: string; line: number }[] {
   const chips = (text: string, line: number) => [...stripInlineCode(text).matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => ({ id: m[1].trim(), line }))
-  if (b.type === "md") return b.text.split("\n").flatMap((l, k) => chips(l, b.line + k))
+  if (b.type === "md" || b.type === "progress") return inlineRows(b).flatMap(({ text, line }) => chips(text, line))
   // 前後の比較の中のチップは、左右のブロック(allBlocks)で数える
   if (!(
     b.type === "timeline" ||
@@ -2846,8 +2856,14 @@ const chipIds = (b: DocBlock) => chipRefs(b).map((x) => x.id)
  * 実在しないものはただの語(COVID-19 など)なので、ここでは参照の誤りにしない
  */
 function bareIds(b: DocBlock): string[] {
-  if (b.type !== "md") return []
-  const text = stripInlineCode(b.text).replace(/\[\[[^\]]+\]\]/g, "")
+  if (b.type !== "md" && b.type !== "progress") return []
+  const text = stripInlineCode(
+    b.type === "md"
+      ? b.text
+      : inlineRows(b)
+          .map((r) => r.text)
+          .join("\n"),
+  ).replace(/\[\[[^\]]+\]\]/g, "")
   return [...text.matchAll(BARE_ID)].map((m) => m[1])
 }
 
@@ -4380,7 +4396,7 @@ export function validate(raw: unknown): Validation {
         need(!!b.title, at, "preview の本文の1行目にサイトの名前を書いてください")
         need(url?.protocol === "https:" && !url.username && !url.password, at, "preview の後に HTTPS のサイトURLを指定してください")
       }
-      if (b.type === "calendar") errors.push(...b.issues)
+      if (b.type === "calendar" || b.type === "progress") errors.push(...b.issues)
       if (isLane(b)) for (const x of laneWarnings(b)) (x.error ? errors : warnings).push({ path: x.path, message: x.message })
       if (b.type === "figure" && (b.figure.kind === "pie" || b.figure.kind === "sankey"))
         need(!!b.figure.unit, at, "量の列に「費用(万円)」のように単位を書いてください。円グラフの割合はすべての値に % を付けても表せます")

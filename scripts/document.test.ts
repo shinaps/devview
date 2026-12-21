@@ -167,3 +167,29 @@ test("入れ子の比較でも条件と各系列の単位を通常の検査で�
   expect(check("", "")).toEqual(["文書 1 行目", "文書 2 行目"])
   expect(check(" | 同じ店舗の月曜と火曜", "(件)")).toEqual([])
 })
+
+test("進捗ボードは予定に対応し、時系列で現在地を追える記録だけを受け付ける", () => {
+  const errors = (latest: string) =>
+    validate({
+      feature: { id: "upload", title: "写真を送る" },
+      doc: ["```progress", "Issue | PHOTO-1 | 写真の送信 | Codex", "作業 | 調査 | 修正 | 検証", "2026-12-09 12:00 | 作業中 | 1 | 調査中", latest, "```"].join("\n"),
+    }).errors
+  expect(errors("2026-12-09 12:30 | 確認待ち | 2 | 容量上限を相談中")).toEqual([])
+  for (const row of ["11:00 | 作業中 | 2", "12:30 | 作業中 | 4", "12:30 | 完了 | 2"]) {
+    expect(errors(`2026-12-09 ${row} | 修正`).map((issue) => issue.path)).toContain("文書 5 行目")
+  }
+})
+
+test("進捗の履歴も最新の状況も本文と同じリンク検査を行う", () => {
+  const doc = [
+    "```progress",
+    "Issue | PHOTO-1 | 写真の送信 | Codex",
+    "作業 | 調査",
+    "2026-12-09 12:00 | 作業中 | 1 | [ログ](../log.md)",
+    "2026-12-09 12:15 | 作業中 | 1 | ![写真](../photo.png)",
+    "2026-12-09 12:30 | 完了 | 1 | [!結果](../result.md)",
+    "```",
+  ].join("\n")
+  const { errors } = validate({ feature: { id: "upload", title: "写真を送る" }, doc })
+  expect(errors.map((e) => e.path)).toEqual(["文書 4 行目", "文書 5 行目", "文書 6 行目"])
+})

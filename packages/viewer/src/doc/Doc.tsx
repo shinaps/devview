@@ -57,6 +57,7 @@ import { Timeline } from "./Timeline"
 import { Calendar, type CalendarData } from "./Calendar"
 import { Gantt } from "./Gantt"
 import { Journey } from "./Journey"
+import { Progress } from "./Progress"
 import { GitGraph } from "./GitGraph"
 import { Figure } from "./figures"
 import { ImpactCard } from "./Impacts"
@@ -544,6 +545,12 @@ export function Block({ block: b, headIds }: { block: DocBlock; headIds?: string
       return <SiteCard block={b} />
     case "calendar":
       return <CalendarBlock key={JSON.stringify(b)} data={b} />
+    case "progress":
+      return (
+        <Part name="progress" label="進捗ボード" className="leading-normal">
+          <Progress board={b} />
+        </Part>
+      )
     case "gantt":
       return (
         <Part name="gantt" label="ガントチャート" className="leading-normal">
