@@ -1,7 +1,8 @@
 import { columnKeys, columnRef, indexColumn, primaryKey, type ChangeKind, type Column, type IndexDef, type Table } from "@shinaps/devview-schema"
 import { Clock, Database } from "lucide-react"
 import { Fragment, useRef, useState } from "react"
-import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, inlineIdOnly, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
+import { Change, CHANGE_BORDER, DIFF_BG, DIFF_NUM, KindIcon, panelClass, StatesMark, statesMarkWidth, STRUCK } from "../components/parts"
+import { diagramText } from "../lib/model"
 import { Prose } from "../components/Markdown"
 import { IndexColumns, compositeBefore, tableChange, keyText } from "./Data"
 import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
@@ -1164,16 +1165,12 @@ export function ErDiagram({ tables }: { tables: Table[] }) {
   // 見出しに出す置き場所の名前(箱の幅を決めるのに要る)
   const stores = new Map(tables.map((t) => [t.store, model.components.get(t.store)?.name ?? t.store]))
   // 説明の [[ID]] はチップで描くので、幅と高さはチップに出る文字で測る(チップの枠と余白の分に1字、名前で出るチップはアイコンの分にもう1字足す)
-  const plain = (text: string) =>
-    text.replace(/\[\[([^\]]+)\]\]/g, (_, raw: string) => {
-      const id = raw.trim()
-      const ref = model.refs.get(id)
-      return inlineIdOnly(ref) ? `${id}\u2003` : `${ref?.label ?? id}\u2003\u2003`
-    })
+  const plain = (text: string) => diagramText(model, text)
   // tables は描くたびに新しい配列になるので、中身で比べる
   // 文字の形を読み終えたら並べ直す(説明の行数と箱の幅は、実際の文字の形で測るため)
   const fonts = useFontsVersion()
-  const key = JSON.stringify([tables, [...stores], fonts, [...model.stateColumns]])
+  const descriptions = tables.flatMap((t) => [t.desc, t.retention, ...t.columns.map((c) => c.desc)]).map((d) => d && plain(d))
+  const key = JSON.stringify([tables, [...stores], fonts, [...model.stateColumns], descriptions])
   // 枠の高さ(配置の高さの目安)。大きく見る画面で横を選んだときは、useFitLayout が離れた塊も横に並べるよう縦横の比を横長の上限にして渡すので、比からではなく枠の高さを使う
   const frame = useZoomFrameHeight()
   const { orient } = useOrient()

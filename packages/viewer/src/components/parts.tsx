@@ -65,7 +65,7 @@ import { createPortal, flushSync } from "react-dom"
 import { isInkIcon } from "../lib/cloudIcons"
 import { storage } from "../lib/storage"
 import type { Rect } from "../lib/geom"
-import { placeBubble, type Obstacles, type Placement } from "../lib/place"
+import { placeBubble, type Obstacles } from "../lib/place"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card as UICard, CardFooter, CardHeader, CardTitle as UICardTitle } from "@/components/ui/card"
@@ -164,29 +164,11 @@ export function ImageFrame({ alt, onOpen, className, style, children }: { alt: s
   )
 }
 
-type Tone = "error" | "warn"
-const TONE_TEXT: Record<Tone, string> = { error: "text-err", warn: "text-mod" }
-
-export function RowId({ tone, className, children, ...props }: { tone?: Tone; className?: string; children: ReactNode; "data-item-id"?: boolean }) {
-  return (
-    <span {...props} className={cn("inline-flex h-5.5 items-center font-mono text-xs text-muted-foreground", tone && TONE_TEXT[tone], className)}>
-      {children}
-    </span>
-  )
-}
-
-// 文章で読む項目は見出しと本文を左にそろえ、参照用の ID は題より後ろに置く。
-export function DocumentItem({ id, title, aside, tone, children }: { id: string; title: ReactNode; aside?: ReactNode; tone?: Tone; children: ReactNode }) {
+export function DocumentItem({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }) {
   return (
     <section data-ref={id} className="mb-8 min-w-0 space-y-3 leading-relaxed wrap-anywhere print:break-inside-avoid">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <div data-item-title className="min-w-0 text-base font-semibold">
-          {title}
-        </div>
-        <RowId tone={tone} data-item-id className={cn("shrink-0", !tone && "text-faint")}>
-          {id}
-        </RowId>
-        {aside}
+      <div data-item-title className="min-w-0 text-base font-semibold">
+        {title}
       </div>
       {children}
     </section>
@@ -1152,21 +1134,13 @@ export function KindIcon({ kind, icon, size, className }: { kind: ComponentKind;
  * 図の中のどこに置いても文字を隠すとき(狭い画面の大きな吹き出し)は、図の枠の下(dock)に尾なしで出す。吹き出しの大きさは図の中の見えない写しで測り続ける
  * (枠の下の幅で測ると、図の中に戻れるかを比べられない)
  */
-/** interactive: 中に押せるもの(構成図の箱の吹き出しの手順図・API のチップ)があり、吹き出しに指を載せられるようにする */
-/**
- * dock: 図の中に置けないときの置き場所(図の枠の下の要素)。shown: そこに出したときに見せるか(指を置いた間だけ出す説明は、図の中では CSS で出し入れするので、外では呼び出し側が決める)。
- * idle: 置き場所を求めない(指を置いていないコンポーネントの説明。全部のコンポーネントの説明が、図を動かすたびに置き場所を求め直すと重い)
- */
 export function Bubble({
   target,
   avoid = {},
   zoom,
   live,
   tone = "scene",
-  interactive,
   dock,
-  shown = true,
-  idle,
   children,
 }: {
   target: Rect
@@ -1174,10 +1148,7 @@ export function Bubble({
   zoom: number
   live?: boolean
   tone?: "scene" | "plain"
-  interactive?: boolean
   dock?: HTMLElement | null
-  shown?: boolean
-  idle?: boolean
   children: ReactNode
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -1196,15 +1167,12 @@ export function Bubble({
   // 場面の説明は手順の番号の分だけ離す
   // 接する所に置く吹き出し(コンポーネントの説明)は、尾の先が箱から数 px の所に来るよう少し詰める
   const gap = (tone === "scene" ? 20 : avoid.near ? 8 : 10) / zoom
-  // 求めないとき(idle)は、最後に求めた置き場所のまま残す(キーボードで箱から吹き出しのチップへ移る間、指の印が一瞬外れても、チップが見えないまま消えないように)
-  const [kept, setKept] = useState<Placement | null>(null)
-  const p = !size ? null : idle ? kept : placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, live ? { ...avoid, named: true } : avoid, last)
-  if (!idle && p?.key !== kept?.key) setKept(p)
+  const p = size && placeBubble({ w: size.w / zoom, h: size.h / zoom }, target, gap, live ? { ...avoid, named: true } : avoid, last)
   // 図の中に置けなければ図の枠の下に出す(図の文字を1つも隠さない。再生は吹き出しの所まで画面を送るので見える)
   const b = avoid.bounds
   // 指すものが見えている範囲の外にあるときは出さない(図を送る途中・キーボードで枠の外の箱を選んだ直後。枠の下に出すと、見えないものの説明が出て枠が伸び縮みする)
   const seen = !b || (target.x < b.x + b.w && target.x + target.w > b.x && target.y < b.y + b.h && target.y + target.h > b.y)
-  const at = size && !p && !idle && seen ? dock : null
+  const at = size && !p && seen ? dock : null
   const docked = !!at
   // 置き場所の中では、指すものの真下(真上)の辺りに寄せる(左端に出すと、図の右の方の手順の説明が遠くなる)
   const offset = b && size ? (target.x + target.w / 2 - b.x) * zoom - size.w / 2 : 0
@@ -1229,20 +1197,12 @@ export function Bubble({
         {...marks(!docked, p?.side)}
         className={cn(
           "nodrag nopan absolute z-10 origin-top-left transition-transform duration-200 motion-reduce:transition-none",
-          interactive && !docked ? "pointer-events-auto" : "pointer-events-none",
+          "pointer-events-none",
           (!p || docked) && "invisible",
         )}
         style={{ left: 0, top: 0, transform: `translate(${p?.x ?? target.x}px, ${p?.y ?? target.y}px) scale(${1 / zoom})` }}
       >
-        <div
-          ref={box}
-          className={cn(
-            face,
-            // 押せる吹き出しは、周りに見えない縁(12px)を足して指の通り道にする。指を要素から吹き出しへ移す間(吹き出しは要素から数 px 離して置く)に、
-            // 要素からも吹き出しからも外れて吹き出しが消えないように。中身より下の層に置き、中のチップを押す邪魔をしない
-            interactive && "before:absolute before:-inset-3 before:-z-10 before:content-['']",
-          )}
-        >
+        <div ref={box} className={face}>
           {children}
           {/* 尾。指している要素の側の辺に付ける。指すものから離れた空き地に置いたとき(free)は付けない */}
           {p && p.side !== "free" && (
@@ -1255,7 +1215,6 @@ export function Bubble({
         </div>
       </div>
       {at &&
-        shown &&
         createPortal(
           <div {...marks(true, "dock")} className="pointer-events-auto w-fit" style={{ marginLeft: `clamp(0px, ${Math.round(offset)}px, calc(100% - ${size!.w}px))` }}>
             <div className={face}>{children}</div>
@@ -1383,10 +1342,9 @@ function RefIcon({ model, id, className }: { model: Model; id: string; className
   )
 }
 
-/** チップの中身: 種類のアイコン、ID、タイトル */
+/** チップの中身: 種類のアイコンと表示名 */
 export function RefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)!
-  const titled = ref.title && KIND[ref.kind].titled
   const ep = ref.kind === "endpoint" ? model.endpoints.get(id) : undefined
   return (
     <>
@@ -1397,26 +1355,17 @@ export function RefContent({ model, id }: { model: Model; id: string }) {
           <code className="min-w-0 wrap-anywhere">{ep.path}</code>
         </>
       ) : (
-        <span className={cn(titled ? "flex-none font-mono text-fine text-muted-foreground" : "min-w-0")}>{ref.label}</span>
+        <span className="min-w-0 wrap-anywhere">{ref.label}</span>
       )}
-      {titled && <span className="min-w-0">{ref.title}</span>}
     </>
   )
 }
 
-/**
- * 文や表の中に置くチップの見た目。行の高さを越えないよう、枠と余白を文字の大きさ(em)に合わせて細くし、名前(か ID)を1行で出す
- * (高さの決まった箱にすると、チップのある行だけ行間が広がり、括弧との間も空いて「中( I-4 )」のように読める)。
- * 題は文の途中で折り返して文を読めなくするので出さず、ホバーで出す
- */
+/** 文中の参照は長い題やパスもセル内で折り返せるようにする。 */
 export const inlineChipClass =
-  "inline-flex cursor-pointer items-baseline rounded-sm border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] whitespace-nowrap text-muted-foreground hover:border-line-2 hover:text-ink"
+  "inline-flex cursor-pointer items-baseline rounded-sm border border-line bg-soft px-[0.3em] align-baseline font-mono text-fine leading-[1.3] max-w-full whitespace-normal wrap-anywhere text-muted-foreground hover:border-line-2 hover:text-ink"
 
-/**
- * 文の中のチップの中身。コンポーネント・ゾーン・テーブル・列など名前で呼ぶ要素は、アイコンと表示名(コンポーネントの ID ではなく名前)で出す。
- * 判断・影響など題を持つ要素(D-1 など)と API(E-1 など)は、文の途中で長い題やパスを出すと文が読めなくなるので ID だけ(中身はホバーで出す)
- */
-export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!ref && (!!KIND[ref.kind].titled || ref.kind === "endpoint")
+const namedRef = (kind: keyof typeof KIND) => kind === "component" || kind === "zone" || KIND[kind].titled
 /**
  * 文の中のチップの幅(px)。InlineRefContent と inlineChipClass の描き方(text-fine の字、名前の前のアイコン 1em と間 0.3em、左右の余白 0.3em、枠線)で測る。
  * 文の幅をあらかじめ決める部品(ジャーニーの列)が、チップの分を実際の幅で見込むため
@@ -1424,15 +1373,14 @@ export const inlineIdOnly = (ref: { kind: keyof typeof KIND } | undefined) => !!
 export function inlineChipWidth(model: Model, id: string) {
   const ref = model.refs.get(id)
   const em = FONT.fine
-  if (inlineIdOnly(ref) || !ref) return textWidth(id, em, 400, true) + em * 0.6 + 2
-  const named = ref.kind === "component" || ref.kind === "zone"
+  if (!ref) return textWidth(id, em, 400, true) + em * 0.6 + 2
+  const named = namedRef(ref.kind)
   return textWidth(ref.label ?? id, em, 400, !named) + em * 1.3 + em * 0.6 + 2
 }
 function InlineRefContent({ model, id }: { model: Model; id: string }) {
   const ref = model.refs.get(id)
-  if (inlineIdOnly(ref)) return id
   // コンポーネント・ゾーンの名前はふつうの文字、テーブル・列は識別子なので等幅のまま
-  const named = ref?.kind === "component" || ref?.kind === "zone"
+  const named = ref && namedRef(ref.kind)
   return (
     <>
       <RefIcon model={model} id={id} className="mr-[0.3em] self-center" />
@@ -1502,7 +1450,7 @@ export function RefChip({ id, inline, wrap }: { id: string; inline?: boolean; wr
           <button
             type="button"
             data-copy={id}
-            aria-label={ref.title ? `${inlineIdOnly(ref) ? id : ref.label} ${ref.title}` : undefined}
+            aria-label={ref.title && ref.title !== ref.label ? `${ref.label} ${ref.title}` : undefined}
             className={inlineChipClass}
             onClick={() => go(id)}
           />
@@ -1643,7 +1591,6 @@ function MiniSection({ icon: Icon, label, children }: { icon: LucideIcon; label:
 export function RefSummary({ id }: { id: string }) {
   const { model } = useSpecData()
   const ref = model.refs.get(id)
-  const idLine = <div className="mb-1 font-mono text-fine text-faint">{id}</div>
   const title = (t: ReactNode) => <div className="text-sm font-semibold">{t}</div>
   const body = (t?: string) => t && <p className="mt-1.5 text-xs text-muted-foreground">{t}</p>
   if (!ref) {
@@ -1689,7 +1636,6 @@ export function RefSummary({ id }: { id: string }) {
       const st = model.stories.get(id)!
       return (
         <>
-          {idLine}
           {title(st.want)}
           {body([st.who && `${st.who}として。`, st.why].filter(Boolean).join(""))}
           {st.acceptance.length > 0 && <Checks items={st.acceptance} className="mt-2 *:text-xs" />}
@@ -1700,7 +1646,6 @@ export function RefSummary({ id }: { id: string }) {
       const f = model.flows.get(id)!
       return (
         <>
-          {idLine}
           {title(f.title)}
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
             {f.participants.map((p) => (
@@ -1714,7 +1659,6 @@ export function RefSummary({ id }: { id: string }) {
       const e = model.endpoints.get(id)!
       return (
         <>
-          {idLine}
           <div className="flex flex-wrap items-center gap-2">
             {(e.before?.method || e.before?.path) && (
               <>

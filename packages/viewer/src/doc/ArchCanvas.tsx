@@ -1,4 +1,4 @@
-import { IntentCtx, leaveOverlays, useOrient, useZoomFrameHeight } from "@/lib/overlay"
+import { IntentCtx, useOrient, useZoomFrameHeight } from "@/lib/overlay"
 import {
   attachIds,
   CHANGE_LABEL,
@@ -34,21 +34,20 @@ import {
 import "@xyflow/react/dist/style.css"
 import { type ElkExtendedEdge, type ElkNode } from "elkjs/lib/elk-api"
 import { elkLayout } from "../lib/elk"
-import { IterationCw, SquareArrowDownRight } from "lucide-react"
+import { SquareArrowDownRight } from "lucide-react"
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type FocusEvent, type ReactNode } from "react"
 import { cn, scrollBehavior } from "@/lib/utils"
 import { land, mark } from "../lib/land"
 import { zoneIcon } from "@/lib/cloudIcons"
-import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, RefContent, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
+import { Bubble, CHANGE_BORDER, HAS_TIP, KindIcon, panelClass, Pill, ProviderTag, StatusPill, STRUCK, TimerTag, timerTagWidth } from "../components/parts"
 import { overlap, segRects, type Pt, type Rect } from "../lib/geom"
 import type { Obstacles } from "../lib/place"
 import { LayoutProgress, Thumb, useFocusFollow, ZoomBand, ZoomButtons } from "../components/ZoomPane"
 import { chooseFit, crossings, type Fit, landscape, landscapeAll, landscapeRead, largest, placeAxis, readCost, seenMid, wideEnough, wireCost } from "../lib/fit"
 import { badgeWidth, FONT, rem, textWidth } from "../lib/measure"
 import { roundedPath, sectionPoints } from "../lib/path"
-import { drillTo, goTo, useChanged, useSpecData } from "../lib/store"
-import { usedIn } from "../lib/refIndex"
-import { AttachMark, PeekTrigger, viewTitle } from "../components/ViewModal"
+import { drillTo, useChanged, useSpecData } from "../lib/store"
+import { AttachMark, viewTitle } from "../components/ViewModal"
 import { backEdges, layerPlan, type Order } from "../lib/layering"
 import { foldHubs, type HubLink } from "../lib/hubs"
 import { bendCount, chainEdges, closeGaps, fewerBends, headParts, rerouteRim, nudgeLabels, PARALLEL_GAP, routeSide, spreadParallel, zoneEdges, type Plan } from "../lib/archLayout"
@@ -251,7 +250,30 @@ const rowsHeight = (rows: HubChip[][]) =>
   rows.length ? rem(0.25) + rows.reduce((n, r) => n + Math.max(...r.map((c) => c.lines.length)) * LINE + 2, 0) + (rows.length - 1) * CHIP_ROW_GAP : 0
 
 /** 自分自身への手順の行(配置で分けた行): 条件の札・番号とラベルの行。must は要点の手順(太字で測って描く) */
-type LoopLines = { head: string; cond?: string; timer?: string; change?: ChangeKind; end?: boolean; must?: boolean; lines: string[]; attach?: Attached[] }
+type LoopTags = Pick<Loop, "cond" | "timer" | "change" | "end">
+type LoopLines = Pick<Loop, "head" | "cond" | "must" | "attach"> & { tags: LoopTags[]; lines: string[] }
+
+function loopTagWidth(l: LoopTags) {
+  const widths = [
+    l.cond ? textWidth(l.cond, FONT.sm, 600) : 0,
+    l.timer ? timerTagWidth(l.timer, FONT.sm) : 0,
+    l.change ? textWidth(CHANGE_LABEL[l.change], FONT.fine, 600) + PILL_PAD - TAG_GAP : 0,
+    l.end ? textWidth(END_TEXT, FONT.sm, 600) : 0,
+  ].filter(Boolean)
+  return widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * TAG_GAP
+}
+
+// 短い条件は1行のまま。上限を超えたら条件や時刻の途中にピルを挟まず、語の切れ目で改行する。
+function loopTagRows(l: LoopTags, avail: number): LoopTags[] {
+  const w = loopTagWidth(l)
+  if (!w) return []
+  if (w <= avail) return [l]
+  return [
+    ...wrapLines(l.cond ?? "", FONT.sm, 600, avail).map((cond) => ({ cond })),
+    ...wrapLines(l.timer ?? "", FONT.sm, 600, avail).map((timer) => ({ timer })),
+    ...(l.change || l.end ? [{ change: l.change, end: l.end }] : []),
+  ]
+}
 
 /** 削除したコンポーネントの置き換え先の行の文字。測る(compSize)のと描く(ReplacedRow)のとで同じ文字にする */
 const replacedLine = (name: string) => `→ ${name}${REPLACED_TAIL}`
@@ -320,17 +342,16 @@ function compSize(
   const loopText = loops.map(loopLine)
   // 要点の手順(must)の行は太字(600)で描くので、太字で測る
   const loopWeight = (l: Loop) => (l.must ? 600 : 500)
-  // 丸数字は本文と別のフォントで描かれることがあり、測った幅より少し広くなる。その分の余りを見て、1行に入るはずの行が折り返さないようにする
   // 自分自身への手順の行は、名前の列ではなく箱の幅いっぱい(アイコンと右の印の下も)に書く。名前の列の幅では要点の文が1行に数語ずつの細い柱になり、箱が縦に膨らむ
-  const loopChrome = 2 + rem(1.5) + LOOP_ICON + 4
-  const loopW = Math.max(0, ...loopText.map((t, i) => textWidth(t, FONT.sm, loopWeight(loops[i])) + rem(0.5)))
+  const loopChrome = 2 + rem(1.5) + 4
+  const loopW = Math.max(0, ...loops.map(loopTagWidth), ...loopText.map((t, i) => textWidth(t, FONT.sm, loopWeight(loops[i])) + rem(0.5)))
   const repText = replacedBy ? replacedLine(replacedBy) : ""
   const repW = repText ? textWidth(repText, FONT.sm, 500) : 0
   // 後の値は太字(600)で描くので、その分の幅も足す
   const metW = met?.text
     ? textWidth(met.text, FONT.sm, 500) + textWidth(met.text.slice(met.after, met.end), FONT.sm, 600) - textWidth(met.text.slice(met.after, met.end), FONT.sm, 500)
     : 0
-  const attachW = Math.max(0, ...attach.map((a) => attachWidth(a.title, FONT.sm)), ...loops.flatMap((l) => (l.attach ?? []).map((a) => LOOP_ICON + attachWidth(a.title, FONT.sm))))
+  const attachW = Math.max(0, ...attach.map((a) => attachWidth(a.title, FONT.sm)), ...loops.flatMap((l) => (l.attach ?? []).map((a) => attachWidth(a.title, FONT.sm))))
   // 札の行は箱の幅いっぱい(アイコンの下も)に並べる。いちばん長い札が1行に入る幅までは箱を広げる
   const chipChrome = 2 + rem(1.5) + 4
   const chipW = Math.max(0, ...hubTags.out.map((t) => chipText(t) + CHIP_CHROME), pairWidth(hubTags.into))
@@ -346,14 +367,12 @@ function compSize(
   const loopLines: LoopLines[] = loops.map((l, i) => ({
     head: l.head,
     cond: l.cond,
-    timer: l.timer,
-    change: l.change,
-    end: l.end,
+    tags: loopTagRows(l, w - loopChrome),
     must: l.must,
     attach: l.attach,
     lines: wrapLines(loopText[i], FONT.sm, loopWeight(l), w - loopChrome),
   }))
-  const loopH = loopLines.reduce((n, l) => n + rem(0.25) + (l.cond || l.timer || l.change || l.end ? LINE : 0) + l.lines.length * LINE + (l.attach?.length ?? 0) * LINE, 0)
+  const loopH = loopLines.reduce((n, l) => n + rem(0.5) + 1 + (l.tags.length + l.lines.length) * LINE + (l.attach?.length ?? 0) * LINE, 0)
   const attachH = attach.length ? rem(0.25) + attach.length * LINE : 0
   const replaced = replacedBy ? replacedLines(replacedBy, avail) : []
   const repH = replaced.length ? rem(0.25) + replaced.length * LINE : 0
@@ -372,25 +391,18 @@ function compSize(
 }
 /**
  * 図の中の文字の1行の高さ(text-sm の --text-sm--line-height)。図の中の読む文字は、箱の名前も線のラベルも text-sm(1rem)の1つの大きさにする。
- * 大きさが違うと、並んだ字の高さが違って見えるため(区別は太さと地の色で付ける)
+ * 大きさが違うと、並んだ字の高さが違って見えるため(区別は太さの色で付ける)
  */
 const LINE = rem(1.5)
-/** 自分自身への手順の行の文字(番号・ラベル)と、その前のループの矢印の幅(アイコンと間)。番号は描く形(stepNumber の数字)で測る */
+/** 自分自身への手順の行の文字(番号・ラベル)。番号は描く形(stepNumber の数字)で測る */
 const loopLine = (l: Loop) => `${stepNumber(l.head)} ${l.label}`
 /**
- * 見落とすと困る手順(must)の行の印。手順図が番号の後ろに入れ、描画がその行を太字にして、文字の後ろに薄い注意の色(MUST_BG)を敷く。
- * 再生しなくても、どの手順が要点か図で分かるように。アイコン(⚠)と色の両方で示すと同じことを二重に言うので、印は色と太さだけにする。
- * 理由の文(say)は図に常に出さず、ほかの手順の説明と同じく、指を置いたときと再生で選んだときに吹き出しで出す(常に出すと、図の上に文の箱が重なる)
+ * 見落とすと困る手順(must)の行の印。手順図が番号の後ろに入れ、描画がその行を太字にする。
+ * 再生しなくても、どの手順が要点か図で分かるように。アイコン(⚠)と色の両方で示すと同じことを二重に言うので、印は太さだけにする。
+ * 補足(say)があれば、指を置いたときと再生で選んだときに吹き出しで出す(常に出すと、図の上に文の箱が重なる)
  */
 export const MUST_MARK = "\uE00A"
-/** 要点の手順の文字の後ろに敷く地。進みバーの要点の場面の印にも同じ色を使い、図と見比べて同じ意味と読めるようにする */
-export const MUST_BG = "bg-mod/20"
-/**
- * 入れ子 depth 段のゾーンの中の図の地の色。ゾーンの地(ZoneNode の bg-soft/60)を段の数だけ重ねた色。
- * 手順図の枠のないラベルの文字の後ろに塗る(白い矩形がゾーンの地の上に浮いて、枠のない札に見えないように)
- */
-const groundColor = (depth: number) => `color-mix(in srgb, var(--color-soft) ${Math.round((1 - 0.4 ** depth) * 1000) / 10}%, var(--color-panel))`
-const LOOP_ICON = rem(1.25)
+
 type Sizes = Map<string, CompBox>
 /** 線のラベルの1行の高さと左右の余白。字は text-sm で、行は text-sm の行高より 2px 高くし、同じ線の手順を重ねたかたまりの行の間を空ける */
 const LABEL_H = LINE + 2
@@ -425,13 +437,13 @@ type CompData = {
   tags: Tags
   attach?: Attached[]
   hubs?: HubRows
-  uses?: string[]
+  tip?: ReactNode
 }
 /**
- * 送り手と受け手が同じコンポーネントの手順(自分自身への手順)。線が引けないので、そのコンポーネントの箱の中に、ループの矢印と番号と手順のラベルの行で描く。
+ * 送り手と受け手が同じコンポーネントの手順(自分自身への手順)。線が引けないので、そのコンポーネントの箱の中に、番号と手順のラベルの行で描く。
  * 箱の外に出すとコンポーネントや線のラベルに重なるので、箱の大きさに含めて測る(compSize)
  */
-/** change は手順の変更の区分(ピルで出す)、end は分岐の枝がこの手順で終わること(「終わり」の札) */
+/** change は手順の変更の区分(ピルで出す)、end は分岐の枝がこの手順で終わること(「終了」の表示) */
 type Loop = { head: string; label: string; must?: boolean; cond?: string; timer?: string; change?: ChangeKind; end?: boolean; attach?: Attached[] }
 type Loops = Map<string, Loop[]>
 /** titleX: 見出し(名前とクラウドの札)の左端のゾーンの中での位置。線の通らない所に置く(placeTitle)。titleLines: 2行に折った見出しの名前(wrapTitle) */
@@ -441,8 +453,6 @@ type ZoneData = { name: string; provider?: Provider; icon?: string; titleX: numb
  * コンポーネントと線は React Flow の別々の要素なので、図を組み立てたときにまとめて渡す
  */
 /** titles はゾーンの見出し、wires は図のすべての線(コンポーネントの説明の吹き出しが、光っていない線も軽く避けるため) */
-/** around はコンポーネントごとの、そのコンポーネントに指を置いたときに光るもの(つながるコンポーネント・線のラベルと、光らないラベル)。説明の吹き出しの置き場所に使う */
-/** texts は図のすべての線のラベル(番号の札も)。光っているかどうかによらず、吹き出しが決して重ならないもの */
 type Scene = {
   rects: Map<string, Rect>
   bounds: Rect
@@ -453,15 +463,11 @@ type Scene = {
   titles: Rect[]
   wires: Pt[][]
   texts: Rect[]
-  around?: Map<string, { nodes: string[]; labels: Rect[]; marks: Rect[] }>
 }
 const EMPTY_SCENE: Scene = { rects: new Map(), bounds: { x: 0, y: 0, w: 0, h: 0 }, lit: [], litNodes: [], litLabels: [], marks: [], titles: [], wires: [], texts: [] }
 const SceneCtx = createContext<Scene>(EMPTY_SCENE)
-/**
- * 吹き出しを図の中に置けないときの置き場所(大きく見る画面の図の枠の下。Bubble の dock)と、いま説明を出すコンポーネント。
- * コンポーネントの説明は図の中では CSS の指の出入りで出すので、枠の下に出すときはこの node で出し入れする
- */
-const DockCtx = createContext<{ el: HTMLElement | null; node?: string }>({ el: null })
+/** 図の文字を隠さずに吹き出しを置けないときは、拡大画面の図の下に補足を出す。 */
+const DockCtx = createContext<HTMLElement | null>(null)
 
 type Shape = { width: number; height: number }
 /**
@@ -534,11 +540,7 @@ function obstacles(sc: Scene, origin: Pt, own: string[], extra: string[], bounds
 function tipObstacles(sc: Scene, origin: Pt, own: string, bounds: Rect): Obstacles {
   // 吹き出しはまず箱に接する所に置く。文字(ラベル・箱)に被らない所を選んだうえで、指を置いて光っている(つながる)コンポーネントがあれば、
   // それだけを隠してはいけないものにし、薄くなったコンポーネントはなるべく隠したくないもの(others)に下げる(光っているコンポーネントの角にかかるより、薄いコンポーネントにかかるほうがよい)
-  // 置き場所は、いま光っているものではなく、そのコンポーネントに指を置いたときに光るもの(around)で決める。吹き出しはそのときにしか出ないので。
-  // いまの光り方で決めると、指が箱から吹き出しへ移る途中で光り方が変わるたびに吹き出しが箱の反対側へ跳び、指の下から逃げて押せない
-  const f = sc.around?.get(own)
-  const at = f ? { ...sc, litNodes: f.nodes, litLabels: f.labels, marks: f.marks } : sc
-  const o = obstacles(at, origin, [own], at.litNodes.length ? [] : [...sc.rects.keys()], bounds)
+  const o = obstacles(sc, origin, [own], sc.litNodes.length ? [] : [...sc.rects.keys()], bounds)
   // コンポーネントの説明は、尾とそのコンポーネントの間にほかのコンポーネントを挟まない(挟むと、挟まったコンポーネントの説明に見える)
   const across = [...sc.rects].flatMap(([id, r]) => (id === own ? [] : [{ x: r.x - origin.x, y: r.y - origin.y, w: r.w, h: r.h }]))
   return { ...o, lines: [], softLines: sc.wires.map((l) => l.map((p) => ({ x: p.x - origin.x, y: p.y - origin.y }))), across, near: true }
@@ -558,7 +560,7 @@ type EdgeData = {
   state: "on" | "dim" | "idle"
   bubble?: { content: ReactNode; ends: string[] }
   tipAt?: string
-  depth?: number
+  lineClip?: string
   onHover: (on: boolean, step?: string) => void
 }
 
@@ -571,13 +573,13 @@ type EdgeData = {
 export const condMark = (text: string) => `\uE000${text}\uE001`
 /** 手順の変更の区分(新規・変更・削除)のピルの印。手順図がラベルの後ろに入れる(新規の手順を、ほかの手順と同じ見た目にしないため) */
 export const changeMark = (kind: ChangeKind) => `\uE002${kind}\uE003`
-/** 分岐の枝がこの手順で終わる印。手順図がラベルの後ろに入れ、描画が「終わり」の札にする(その枝の後に続く手順がないと、図で読めるように) */
+/** 分岐の枝がこの手順で終わる印。手順図がラベルの後ろに入れ、描画が「終了」の表示にする(その枝の後に続く手順がないと、図で読めるように) */
 export const END_MARK = "\uE004"
 /** 手順に添付した図(view)の印。手順図がラベルの後ろに入れ、描画が押せる印(AttachMark)にする。幅を測れるよう題も入れる */
 export const attachMark = (id: string, title: string) => `\uE005${id}\uE007${title}\uE006`
 /** 時刻・時間の条件(「5分たったら」)の印。手順図が番号の後ろに入れ、描画が時計の札(TimerTag)にする */
 export const timerMark = (text: string) => `\uE008${text}\uE009`
-const END_TEXT = "終わり"
+const END_TEXT = "（終了）"
 const MARKS = /\uE000([^\uE001]*)\uE001|\uE002(new|modified|removed)\uE003|\uE005([^\uE007]*)\uE007([^\uE006]*)\uE006|\uE004|\uE008([^\uE009]*)\uE009|\uE00A/g
 type Token =
   | { t: "head"; v: string }
@@ -589,7 +591,7 @@ type Token =
   | { t: "timer"; v: string }
 /** ラベルの行を、文字と札(条件・変更の区分・終わり)に分ける。測る(lineWidth)のと描く(LabelText)のとで同じ分け方にする */
 function tokens(given: string): Token[] {
-  // 要点の印(MUST_MARK)は行の太さと地で描くので、字の並びからは外す(mustLine で見る)
+  // 要点の印(MUST_MARK)は行の太さで描くので、字の並びからは外す(mustLine で見る)
   const text = given.replaceAll(MUST_MARK, "")
   const out: Token[] = []
   // 行の頭の手順の番号(「①」「⑤」)は、数字の太字で描く(stepNumber)ので、字の並びと分けておく
@@ -614,7 +616,7 @@ function tokens(given: string): Token[] {
   if (at < text.length) out.push({ t: "text", v: text.slice(at) })
   return out
 }
-/** 読み上げ・コピー用に、札の印を文字にする(要点の印は太さと地だけで見せるので、読み上げでは「要点」と言う) */
+/** 読み上げ・コピー用に、札の印を文字にする(要点の印は太さだけで見せるので、読み上げでは「要点」と言う) */
 const markText = (text: string) =>
   tokens(text.replaceAll(MUST_MARK, "要点 "))
     .map((k) =>
@@ -628,7 +630,7 @@ const markText = (text: string) =>
               ? ` (図: ${k.v})`
               : k.t === "timer"
                 ? `(${k.v}) `
-                : ` (${END_TEXT})`,
+                : END_TEXT,
     )
     .join("")
 /** 条件・時刻・終わりの字(枠なし)と、前後の語との間(mr-1・ml-1) */
@@ -637,20 +639,17 @@ const TAG_GAP = rem(0.25)
 const PILL_PAD = rem(0.75) + 2
 /** 要点の手順(must)の行か。その行は太字で描くので、太字で測る */
 const mustLine = (text: string) => text.includes(MUST_MARK)
-/** 要点の手順の行の、文字の後ろに敷く地の左右のはみ出し(-mx-1 px-1 の片側) */
-const MUST_PAD = rem(0.25)
-/** 線のラベルの文字の幅(札は札の文字の太さと余白を足して測る。要点の行は太字と地のはみ出しの分も)。字はどれも text-sm で、変更の区分のピルだけ text-fine */
+const NUMBER_GAP = rem(0.25)
 const lineWidth = (text: string) =>
-  (mustLine(text) ? 2 * MUST_PAD : 0) +
   tokens(text).reduce(
     (n, k) =>
       n +
       (k.t === "head"
-        ? textWidth(stepNumber(k.v), FONT.sm, 600)
+        ? textWidth(stepNumber(k.v), FONT.sm, 600) + NUMBER_GAP
         : k.t === "text"
           ? textWidth(k.v, FONT.sm, mustLine(text) ? 600 : 500)
           : k.t === "cond"
-            ? textWidth(k.v, FONT.sm, 600) + TAG_GAP
+            ? textWidth(k.v + "：", FONT.sm, 600)
             : k.t === "attach"
               ? attachWidth(k.v, FONT.sm) + rem(0.25)
               : k.t === "timer"
@@ -685,7 +684,7 @@ function labelLines(text: string): string[] {
   return lines.flatMap((l) => (STEP_HEAD.test(l) || lines.length === 1 ? [l] : wrapLines(l, FONT.sm, 500, avail)))
 }
 // 同じ接続を再び使う手順は、説明の折り返しと区別できるよう番号の間だけ空ける。
-const STEP_GAP = rem(0.75)
+const STEP_GAP = rem(0.25)
 function labelSize(text: string) {
   const lines = labelLines(text)
   const gaps = lines.filter((l, i) => i > 0 && STEP_HEAD.test(l)).length
@@ -2020,7 +2019,7 @@ const dimHide = (data: CompData) => data.state === "dim" && "invisible"
 // フォーカスは障害・劣化の輪(ring = box-shadow)と別の性質の輪郭線(outline)で、輪の外側に離して描く。
 // 同じ ring で描くと、選んだ間だけ障害の赤い輪が消える
 const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
-  // 本文の縮図では説明の吹き出しを出さない(CompTip)ので、選べる所にも「?」の形にもしない(縮図は押すと大きく見る画面で開く)
+  // 本文の縮図では説明の吹き出しを出さないので、選べる所にも「?」の形にもしない(縮図は押すと大きく見る画面で開く)
   const thumb = useZoomFrameHeight() === null
   return (
     <div
@@ -2059,11 +2058,10 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
           {/* 説明の印(点線の下線)は大きく見る画面だけ。縮図では名前に指を置いても吹き出しは出ず、図全体が開くための押せる所なので、印の約束が守られない */}
           {/* 削除するコンポーネントも名前は普通に出す(取り消し線を引くと読みにくい。削除は右上の札と箱の色で分かる) */}
           {/* 行は配置のときに語の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
-          {/* 手順図・API のチップだけの吹き出し(説明のない箱)にも同じ印を付ける(吹き出しが出ることが分からないと、その箱から移れることにも気づけない) */}
           <span
             data-text="name"
-            data-has-tip={data.desc || data.uses ? "" : undefined}
-            className={cn("min-w-0 text-sm font-semibold", (data.desc || data.uses) && !thumb && HAS_TIP, thumb && "cursor-zoom-in")}
+            data-has-tip={data.desc ? "" : undefined}
+            className={cn("min-w-0 text-sm font-semibold", data.desc && !thumb && HAS_TIP, thumb && "cursor-zoom-in")}
           >
             <Lines lines={data.nameLines} />
           </span>
@@ -2111,8 +2109,11 @@ const CompNode = memo(function CompNode({ data }: NodeProps<Node<CompData>>) {
         <LoopRow key={l.head} loop={l} on={!!data.loopsOn?.includes(l.head)} />
       ))}
       <Handle type="source" position={Position.Right} className={handleClass} isConnectable={false} />
-      {(data.desc || data.uses) && <CompTip id={data.id} desc={data.desc} uses={data.uses} />}
-      {data.bubble && <NodeBubble id={data.id}>{data.bubble}</NodeBubble>}
+      {(data.tip || data.bubble) && (
+        <NodeBubble id={data.id} live={!!data.bubble}>
+          {data.bubble ?? data.tip}
+        </NodeBubble>
+      )}
     </div>
   )
 })
@@ -2127,39 +2128,35 @@ function Lines({ lines, className }: { lines: string[]; className?: string }) {
 }
 
 /**
- * 自分自身への手順の行。ループの矢印・番号・手順のラベル。再生しなくても何をするかが読めるよう、ラベルは常に出す。
- * 大きさは compSize で測っている(アイコンと間が LOOP_ICON、文字は FONT.sm の 500)
+ * 自分自身への手順の行。番号・手順のラベル。再生しなくても何をするかが読めるよう、ラベルは常に出す。
+ * 大きさは compSize で測っている(文字は FONT.sm の 500)
  */
 function LoopRow({ loop, on }: { loop: LoopLines; on: boolean }) {
   return (
     <span
+      role="group"
+      aria-label={loop.must ? "内部処理（要点）" : "内部処理"}
       data-loop={loop.head}
       data-on={on || undefined}
       data-must={loop.must || undefined}
       data-cond={loop.cond || undefined}
-      className={cn("mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-1 rounded-sm text-sm font-medium text-ink", on && "bg-primary-soft")}
+      className={cn("mt-1 grid border-t border-line pt-1 text-sm font-medium text-ink", on && "text-code-fn")}
     >
-      {/* 分岐の枝の条件の札は、番号の行の上に1行で置く(compSize で1行分を足してある) */}
-      {(loop.cond || loop.timer || loop.change || loop.end) && (
-        // 札の字は行の字と同じ大きさ・同じベースラインに並べる(flex で縦の真ん中に揃えると、太字の字だけ上下にずれる)
-        <span className="col-start-2 justify-self-start whitespace-nowrap">
-          {loop.cond && <CondTag>{loop.cond}</CondTag>}
-          {loop.timer && <TimerTag text={loop.timer} className={cn(loop.cond && "ml-1")} />}
-          {loop.change && <Pill change={loop.change} className={cn("h-auto px-1", (loop.cond || loop.timer) && "ml-1")} />}
-          {loop.end && <EndTag className={cn((loop.cond || loop.timer || loop.change) && "ml-1")} />}
+      {loop.tags.map(({ cond, timer, change, end }, i) => (
+        <span key={i} className="justify-self-start whitespace-nowrap">
+          {cond && <CondTag>{cond}</CondTag>}
+          {timer && <TimerTag text={timer} className={cn(cond && "ml-1")} />}
+          {change && <Pill change={change} className={cn("h-auto px-1", (cond || timer) && "ml-1")} />}
+          {end && <EndTag className={cn((cond || timer || change) && "ml-1")} />}
         </span>
-      )}
-      {/* 要点の手順は太字と地の色だけで見せるので、読み上げには言葉で伝える */}
-      {/* ループの矢印は、線を引けない自分自身への手順の代わりの印なので残す。番号の行(行の高さ 1.5rem)の縦の真ん中に置く(mt-1 + size-4 の真ん中 = 12px) */}
-      <IterationCw strokeWidth={2.25} className="col-start-1 mt-1 size-4 flex-none text-ink" aria-label={loop.must ? "自分自身への手順(要点)" : "自分自身への手順"} />
+      ))}
       {/* 行は配置のときに文節の切れ目で分けてある(wrapLines)。ブラウザに折り返させると、測った行と描いた行がずれ、語の途中で折れる */}
-      <span className="col-start-2 min-w-0">
-        {/* 要点の手順は、線のラベルと同じく太字にして、行ごとに文字の幅だけ地を敷く(箱の幅いっぱいに敷くと、箱の中の帯に見える) */}
+      <span className="min-w-0">
         {/* 番号は線のラベルと同じ数字の太字(stepNumber)。行は配置のときに分けてあり、最初の行は番号で始まる */}
         {loop.lines.map((l, i) => {
           const num = stepNumber(loop.head)
           return (
-            <span key={i} className={cn("block whitespace-nowrap", loop.must && `-mx-0.5 w-fit rounded-xs px-0.5 font-semibold ${MUST_BG}`)}>
+            <span key={i} className={cn("block whitespace-nowrap", loop.must && "font-semibold")}>
               {i === 0 && l.startsWith(num) ? (
                 <>
                   <span data-step-num className="font-semibold">
@@ -2281,8 +2278,8 @@ function HubTagRows({ rows, dir, owner }: { rows: HubChip[][]; dir: "out" | "int
   )
 }
 
-/** 自分自身への手順を再生しているときの説明。そのコンポーネントの箱のそばに吹き出しで出す(線の吹き出しと同じ置き方) */
-function NodeBubble({ id, children }: { id: string; children: ReactNode }) {
+/** 箱の補足と内部処理の注釈を同じ場所に出す。再生中の注釈は、光っている線の上を避ける。 */
+function NodeBubble({ id, live, children }: { id: string; live: boolean; children: ReactNode }) {
   const zoom = useViewportStore((st) => st.transform[2])
   const sc = useContext(SceneCtx)
   const visible = useVisible(sc)
@@ -2290,123 +2287,17 @@ function NodeBubble({ id, children }: { id: string; children: ReactNode }) {
   const dock = useContext(DockCtx)
   return (
     <div className="pointer-events-none absolute inset-0">
-      <Bubble target={{ x: 0, y: 0, w: at.w, h: at.h }} avoid={obstacles(sc, at, [id], [], visible)} zoom={zoom} live dock={dock.el}>
+      <Bubble
+        target={{ x: 0, y: 0, w: at.w, h: at.h }}
+        avoid={live ? obstacles(sc, at, [id], [], visible) : tipObstacles(sc, at, id, visible)}
+        zoom={zoom}
+        live={live}
+        tone={live ? "scene" : "plain"}
+        dock={dock}
+      >
         {children}
       </Bubble>
     </div>
-  )
-}
-
-/**
- * コンポーネントの説明(desc)。コンポーネントに指を置いたときに、箱のそばに吹き出しで出す(図の中に文を詰めると線やコンポーネントが読めなくなり、
- * 図の外に並べると、どの箱の説明かを目で行き来して探すことになるため)。出し入れは CSS だけで行い、コンポーネントごとに状態を持たない。
- * 本文の縮図では出さない(読むのは大きく見る画面)。縮図の枠は図にぴったりで、隅のコンポーネントの吹き出しには空きがなく隣のコンポーネントを隠し、
- * 吹き出しの文字も図と一緒に縮んで読めない大きさになるため
- */
-function CompTip({ id, desc, uses }: { id: string; desc?: string; uses?: string[] }) {
-  const zoom = useViewportStore((st) => st.transform[2])
-  const sc = useContext(SceneCtx)
-  const visible = useVisible(sc)
-  const thumb = useZoomFrameHeight() === null
-  const at = sc.rects.get(id) ?? { x: 0, y: 0, w: NW, h: NH }
-  const dock = useContext(DockCtx)
-  // 置き場所は、指を置いた(フォーカスした)箱の説明だけで求める(全部の箱の説明が図を動かすたびに求め直すと重い)。
-  // 指の印は図のホバー(指を動かしたときだけ立つ)ではなく箱の出入りで見る。説明は CSS の :hover で出すので、指を動かさずに箱が指の下へ来たとき
-  // (キーボードで選んだ箱を枠の中へ送ったあと)も、CSS と同じく出るように
-  const ref = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(false)
-  useEffect(() => {
-    const host = ref.current?.closest(".react-flow__node")
-    if (!host) return
-    const on = () => setNear(true)
-    const off = (e: Event) => !(e instanceof globalThis.FocusEvent && host.contains(e.relatedTarget as Element | null)) && !host.matches(":hover") && setNear(false)
-    const out = () => setNear(host.contains(document.activeElement))
-    host.addEventListener("pointerenter", on)
-    host.addEventListener("pointerleave", out)
-    host.addEventListener("focusin", on)
-    host.addEventListener("focusout", off)
-    return () => {
-      host.removeEventListener("pointerenter", on)
-      host.removeEventListener("pointerleave", out)
-      host.removeEventListener("focusin", on)
-      host.removeEventListener("focusout", off)
-    }
-  }, [thumb])
-  const active = near || dock.node === id
-  if (thumb) return null
-  return (
-    <div
-      ref={ref}
-      className={cn(
-        "pointer-events-none invisible absolute inset-0 opacity-0 group-hover/node:visible group-hover/node:opacity-100 group-focus-visible/comp:visible group-focus-visible/comp:opacity-100",
-        // チップのある吹き出しは、キーボードでチップへ移った間(箱の :focus-visible が外れる)も出したままにする。
-        // 隠すのは少し待つ(visibility の切り替えを遅らせる)。Tab で箱(か箱の中の札)からチップへ移る瞬間は、前の所のフォーカスが外れてから次へ移るので、
-        // その間に隠すとチップがフォーカスできず、フォーカスが文書の頭へ落ちる。出すときは待たない。動きを減らす設定でも、この待ちは動きではないので残す。
-        // 指で箱から吹き出しへ移る間は、吹き出しの周りの見えない縁(Bubble の interactive)が箱の上に指を留める
-        uses
-          ? "[transition:opacity_150ms,visibility_0s_linear_150ms] group-hover/node:[transition-delay:0s] group-focus-visible/comp:[transition-delay:0s] group-has-[:focus-visible]/comp:visible group-has-[:focus-visible]/comp:opacity-100 group-has-[:focus-visible]/comp:[transition-delay:0s] motion-reduce:[transition:visibility_0s_linear_150ms]"
-          : "transition-opacity duration-150 motion-reduce:transition-none",
-      )}
-    >
-      <Bubble
-        target={{ x: 0, y: 0, w: at.w, h: at.h }}
-        avoid={tipObstacles(sc, at, id, visible)}
-        zoom={zoom}
-        tone="plain"
-        interactive={!!uses}
-        dock={dock.el}
-        shown={active}
-        idle={!active}
-      >
-        {desc && <span data-tip-desc>{desc}</span>}
-        {uses && <UsedIn ids={uses} rule={!!desc} />}
-      </Bubble>
-    </div>
-  )
-}
-
-/**
- * 箱の吹き出しに並べるチップの数の上限。それより多いときは「ほか n 件」と数だけ出す(並べきると吹き出しが図の箱を何段も隠す。
- * 全部は検索(⌘K)でコンポーネントの名前を打てば並ぶ)
- */
-const USES_MAX = 5
-
-/**
- * その箱が出てくる手順図・API・テーブルのチップ。押すと大きく見る画面を閉じてその要素へ移り、指を置いて待つと行き先の概要を出す(LinkPeek)。
- * 種類はチップのアイコンで分かるので、見出しは付けない
- */
-function UsedIn({ ids, rule }: { ids: string[]; rule: boolean }) {
-  const { model } = useSpecData()
-  const shown = ids.slice(0, USES_MAX)
-  const go = (id: string) => {
-    leaveOverlays()
-    // 閉じた画面の後始末(フォーカスを戻す)が済んでから送る(先に送ると、戻したフォーカスで本文が開いた図の所へ送り返される)
-    requestAnimationFrame(() => requestAnimationFrame(() => goTo(id)))
-  }
-  return (
-    <span data-uses className={cn("grid justify-items-start gap-0.5", rule && "mt-2 border-t border-line pt-2")}>
-      {shown.map((id) => (
-        <PeekTrigger
-          key={id}
-          payload={{ kind: "link", page: model.placements.get(id) ?? model.page, hash: id, open: () => go(id) }}
-          click={(e) => (e.stopPropagation(), go(id))}
-          render={
-            <button
-              type="button"
-              data-use={id}
-              className="nodrag nopan flex max-w-full cursor-pointer items-baseline gap-1.5 rounded-sm text-left text-sm text-ink outline-none hover:underline hover:decoration-faint focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-popup-open:bg-accent"
-            />
-          }
-        >
-          <RefContent model={model} id={id} />
-        </PeekTrigger>
-      ))}
-      {ids.length > shown.length && (
-        <span data-uses-more className="text-xs text-muted-foreground">
-          ほか {ids.length - shown.length} 件
-        </span>
-      )}
-    </span>
   )
 }
 
@@ -2432,6 +2323,12 @@ const ZoneNode = memo(function ZoneNode({ data }: NodeProps<Node<ZoneData>>) {
   )
 })
 
+function flowLineClip(ext: Rect, boxes: (Rect | undefined)[]) {
+  const rect = ({ x, y, w, h }: Rect, pad: number) => `M${x - pad} ${y - pad}h${w + 2 * pad}v${h + 2 * pad}h-${w + 2 * pad}Z`
+  const holes = boxes.flatMap((b) => (b ? [rect({ ...b, x: b.x + LABEL_PAD_X / 4, w: b.w - LABEL_PAD_X / 2 }, 0)] : []))
+  return holes.length ? `${rect(ext, 24)}${holes.join("")}` : undefined
+}
+
 function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>) {
   if (!data) return null
   // 指を置いている手順のラベル(番号、Canvas のホバーと組で持つ)。その手順の説明(tip)を吹き出しで出す
@@ -2442,17 +2339,12 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
   const tip = tipStep && data.heads?.tips[tipStep.head]
   return (
     <>
-      <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
-      {data.travel && <Travel points={data.points} back={data.travel === "back"} slot={data.slot} />}
+      <g clipPath={data.lineClip}>
+        <BaseEdge path={roundedPath(data.points)} markerEnd={markerEnd} markerStart={markerStart} style={edgeStyle(data)} />
+        {data.travel && <Travel points={data.points} back={data.travel === "back"} slot={data.slot} />}
+      </g>
       {data.label && box && (
         <EdgeLabelRenderer>
-          {/*
-            ラベルは枠のない素の文字にし、1本の線に載る手順は行を重ねて1つのかたまりにする(手順ごとに枠の付いた札を置くと、同じ線の札が縦にくっついて並び、
-            札の枠ばかりが目に付いた)。文字の後ろは図の地の色(bg-panel)で塗り、下を通る線を消して読めるようにする(枠線・影・ぼかしの縁は使わない)。
-            行は手順ごとの要素のまま(いまの手順だけを光らせ、指を置いた手順の説明を出すため)。
-            再生中のいまの手順は、その行に選んだ物の地(primary-soft)を敷き、墨の字にして示す(ほかの手順は薄くなる)。枠は付けない(分岐の場面のように
-            いまの手順が同じかたまりに2行あると、行ごとの枠がまた縦にくっついて並ぶ)。角は丸めない(地を敷いた行が並ぶと、角の丸みで行の間に切れ目が出る)
-          */}
           {steps.map((st) => {
             const on = st.on ?? data.state === "on"
             // 手順図(手順の番号がある)だけ枠のない文字にする。構成図の線のラベルは1本に1つで、札が縦に並ばないので枠のまま
@@ -2479,9 +2371,8 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
                   // 幅は一番長い行 + LABEL_PAD_X なので、左の余白はその半分(構成図のラベルは縁の 1px を除く)
                   flow ? (steps.length > 1 ? "pl-2.5 text-left" : "text-center") : st.lines.length > 1 ? "pl-[calc(0.625rem-1px)] text-left" : "text-center",
                   data.removed && STRUCK,
-                  on && (flow ? "bg-primary-soft text-primary" : "border-primary bg-primary-soft text-primary"),
-                  // 要点の手順は、墨の太字にする(地の色は行の中の文字の後ろに敷く)
                   st.must && "font-semibold text-ink",
+                  on && (flow ? "text-code-fn [&_[data-step-num]]:text-code-fn" : "border-primary bg-primary-soft text-primary"),
                   data.state === "dim" && "opacity-45",
                 )}
                 style={{
@@ -2489,8 +2380,6 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
                   height: st.lines.length * LABEL_H,
                   lineHeight: flow ? `${LABEL_H}px` : `${(st.lines.length * LABEL_H - 2) / st.lines.length}px`,
                   transform: `translate(${box.x}px, ${box.y + st.top}px)`,
-                  // 手順図のラベルの文字の後ろは、置いた所の図の地の色(ゾーンの中ならゾーンの地)で塗り、下を通る線だけを消す
-                  ...(flow && !on ? { backgroundColor: groundColor(data.depth ?? 0) } : {}),
                 }}
               >
                 {st.lines.map((text, k) => (
@@ -2536,10 +2425,6 @@ function ElkEdge({ id, data, markerEnd, markerStart }: EdgeProps<Edge<EdgeData>>
           </SceneBubble>
         </ViewportPortal>
       )}
-      {/*
-        must でない手順の説明(say)は、図のラベルには出さず、ラベルに指を置いたときに吹き出しで出す(再生しなくても読めるように。
-        図の下に手順の一覧を出すと、図と一覧を目で行き来することになる)
-      */}
       {tip && tipStep && box && (
         <ViewportPortal>
           <TipBubble target={{ x: box.x, y: box.y + tipStep.top, w: box.w, h: tipStep.lines.length * LABEL_H }} ends={data.bubble?.ends ?? []}>
@@ -2588,13 +2473,13 @@ function SceneBubble({ target, ends, children }: { target: Rect; ends: string[];
   const visible = useVisible(sc)
   const dock = useContext(DockCtx)
   return (
-    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} live dock={dock.el}>
+    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} live dock={dock}>
       {children}
     </Bubble>
   )
 }
 
-/** 手順のラベルに指を置いたときの説明の吹き出し。ラベルのそばの、コンポーネントと線を隠さない場所に置く。本文の縮図では出さない(コンポーネントの説明 CompTip と同じ理由) */
+/** 手順のラベルに指を置いたときの説明の吹き出し。ラベルのそばの、コンポーネントと線を隠さない場所に置く。本文の縮図では出さない(コンポーネントの説明と同じ理由) */
 function TipBubble({ target, ends, children }: { target: Rect; ends: string[]; children: ReactNode }) {
   const { zoom } = useViewport()
   const sc = useContext(SceneCtx)
@@ -2603,7 +2488,7 @@ function TipBubble({ target, ends, children }: { target: Rect; ends: string[]; c
   const dock = useContext(DockCtx)
   if (thumb) return null
   return (
-    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} tone="plain" dock={dock.el}>
+    <Bubble target={target} avoid={obstacles(sc, { x: 0, y: 0 }, [], ends, visible)} zoom={zoom} tone="plain" dock={dock}>
       <span data-step-tip>{children}</span>
     </Bubble>
   )
@@ -2630,21 +2515,9 @@ function labelSteps(label: string, heads?: EdgeData["heads"]) {
 
 /**
  * ラベルの1行。分岐の枝の条件の印(condMark)・変更の区分の印(changeMark)・終わりの印(END_MARK)は札にする。
- * 要点の行(MUST_MARK)は、手順の文までの後ろに注意の色の地を敷く。後ろのピルと添付の図の印は地の外に置く(ピルの地と重なると、ピルの字が読みにくい)
  */
 function LabelText({ text }: { text: string }) {
-  const all = labelTokens(tokens(text))
-  if (!mustLine(text)) return all
-  const at = tokens(text).findIndex((k) => k.t === "change" || k.t === "attach")
-  const [head, tail] = at < 0 ? [all, []] : [all.slice(0, at), all.slice(at)]
-  return (
-    <>
-      <span data-must-bg className={cn("-mx-1 rounded-xs px-1", MUST_BG)}>
-        {head}
-      </span>
-      {tail}
-    </>
-  )
+  return labelTokens(tokens(text))
 }
 /**
  * ラベルの行の字と札。字はどれも行と同じ大きさ(text-sm)・同じベースラインに並べ、見分けは太さだけで付ける
@@ -2654,15 +2527,15 @@ function labelTokens(ks: Token[]) {
   return ks.map((k, i) =>
     k.t === "head" ? (
       // 番号は丸数字をやめ、同じ大きさの数字の太字で描く(丸数字の字形は小さく低く、番号だけ高さが違って見えた)。読み上げは線の名前が丸数字で伝える
-      <span key={i} data-step-num className="font-semibold text-ink">
+      <span key={i} data-step-num className="mr-1 font-semibold text-ink tabular-nums">
         {stepNumber(k.v)}
       </span>
     ) : k.t === "text" ? (
       k.v
     ) : k.t === "cond" ? (
-      <CondTag key={i} className="mr-1">
-        {k.v}
-      </CondTag>
+      <span key={i}>
+        <CondTag>{k.v}</CondTag>：
+      </span>
     ) : k.t === "change" ? (
       <Pill key={i} change={k.v} className="ml-1 h-auto px-1 align-[0.5px] leading-[1.15] no-underline" />
     ) : k.t === "attach" ? (
@@ -2682,7 +2555,7 @@ function labelTokens(ks: Token[]) {
  */
 const IN_LINE = "inline text-sm leading-[inherit] align-baseline [&_svg]:mr-1 [&_svg]:inline [&_svg]:size-4 [&_svg]:align-[-0.125em]"
 
-/** 分岐の枝がこの手順で終わる印。線のラベルの中に札(枠)を入れないよう、手順の文の後ろに墨の太字の「終わり」を置く */
+/** 分岐の枝がこの手順で終わる印。線のラベルの中に札(枠)を入れないよう、手順の文の後ろに墨の太字の「終了」を置く */
 function EndTag({ className }: { className?: string }) {
   return (
     <span data-end-tag className={cn("font-semibold whitespace-nowrap text-ink no-underline", className)}>
@@ -2712,7 +2585,7 @@ function Leader({ box: given, points, state, framed }: { box: Rect; points: Pt[]
   }
   if (!best || best.d < 1 || best.d > 48) return null
   // すぐ脇の手順には引き出し線を付けない。縦線から文字の角へ伸びる短い線が分岐に見える。
-  if (!framed && best.d <= LABEL_PAD_X / 2 + 4) return null
+  if (!framed && best.d <= LABEL_PAD_X) return null
   const color = edgeColor(state, false)
   return (
     <svg data-leader className="pointer-events-none absolute overflow-visible" style={{ left: 0, top: 0, width: 1, height: 1, opacity: state === "dim" ? 0.35 : 1 }}>
@@ -2726,7 +2599,7 @@ const mid = (pts: Pt[]) => pts[Math.floor(pts.length / 2)] ?? { x: 0, y: 0 }
 /** 手順図の手順を構成図の上にたどるときの指定。active は光らせる手順(0 から、並行に進む手順は複数)。なければ手順すべて */
 /** edges は手順ごとに載せる線(spec.connections の番号)。手順図の側で1本に決めてある(同じ組に接続が複数あっても、手順は1本の線にだけ載る) */
 /** nums は手順ごとに図に出す番号(「⑤」)。長い流れを区切って描くとき、続きの図でも番号を通しで振る */
-/** 自分自身への手順は、must の印(太字と地)・分岐の条件(when)をそのコンポーネントの箱の中の行に書く */
+/** 自分自身への手順は、must の印(太字)・分岐の条件(when)をそのコンポーネントの箱の中の行に書く */
 /** 自分自身への手順の change(ピル)・end(終わりの札)も箱の中の行に書く。線に載る手順は、手順図の側でラベルに印を入れてある。tip はラベルにホバーしたときに出す説明 */
 type Route = {
   steps: {
@@ -2835,9 +2708,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   const routeSteps = route ? (route.active ? route.active.map((i) => route.steps[i]) : route.steps) : undefined
   const highlight = routeSteps ? routeSteps.flatMap((x) => [x.from, x.to]) : given_hl
   const hlGiven = given_hl?.join(" ") ?? ""
-  const routeKey = route
-    ? `${route.nums.join(",")}|${route.steps.map((x, j) => `${x.from}>${x.to}:${x.type ?? ""}:${x.must ? "!" : ""}:${route.edges?.[j] ?? ""}`).join(" ")}|${route.active?.join(",") ?? ""}`
-    : ""
   // 自分自身への手順はコンポーネントの箱の中に行で描くので、箱の大きさ(配置)に関わる。手順が変わったときだけ配置し直す
   const loopKey = route
     ? JSON.stringify(
@@ -2888,23 +2758,20 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
   // 再生の吹き出しを止めるため、読み手が実際に指を動かしたときだけホバーとする
   // また、ホバーは立ったときの場面(再生中の光らせる手順)と組で持ち、場面が変わったら外す(指をコンポーネントに置いたまま次の手順へ進めても、吹き出しが出るように)
   const activeKey = route?.active?.join(",")
-  // 線のホバーの step は、指を置いた手順のラベルの番号(その手順の説明の吹き出しを出す)
-  const [hoverAt, setHoverAt] = useState<{ h: { node: string } | { edge: number; step?: string }; at?: string } | null>(null)
+  // 箱の中の内部処理に指を置いたときは、箱の説明を重ねず、その手順の補足だけを出す。
+  type Hover = ({ node: string } | { edge: number }) & { step?: string }
+  const [hoverAt, setHoverAt] = useState<{ h: Hover; at?: string } | null>(null)
   const hover = hoverAt && hoverAt.at === activeKey ? hoverAt.h : null
   // 指の動き(move)のたびに呼ばれるので、同じホバーなら状態を変えない(描き直さない)
   const setHover = useCallback(
-    (h: { node: string } | { edge: number; step?: string } | null) =>
-      setHoverAt((prev) => (h && prev && prev.at === activeKey && JSON.stringify(prev.h) === JSON.stringify(h) ? prev : h && { h, at: activeKey })),
+    (h: Hover | null) => setHoverAt((prev) => (h && prev && prev.at === activeKey && JSON.stringify(prev.h) === JSON.stringify(h) ? prev : h && { h, at: activeKey })),
     [activeKey],
   )
   const rf = useReactFlow()
   const wrap = useRef<HTMLDivElement>(null)
   // 吹き出しを図の中に置けないときの置き場所(Bubble の dock。図の枠の下)
   const [dock, setDock] = useState<HTMLElement | null>(null)
-  const hoverNode = hover && "node" in hover ? hover.node : undefined
-  const dockValue = useMemo(() => ({ el: dock, node: hoverNode }), [dock, hoverNode])
-  // 枠の下の説明のチップへキーボードで移った間は、そのコンポーネントの説明を出したままにする(図の外へフォーカスが出たときに外すと、
-  // 説明が消えてフォーカスが文書の頭へ落ちる)。図にも枠の下にもないところへ移ったら外す
+  // 枠の下に置いた再生時の添付にフォーカスが移っても、図の選択を維持する。
   const leave = (e: FocusEvent, stay: (HTMLElement | null)[]) =>
     !(e.relatedTarget instanceof Element && stay.some((x) => x?.contains(e.relatedTarget as Element))) && setHover(null)
   // オーバーレイの中なら、枠に使える高さ(下の拡大縮小のボタンの帯の分を除く)。図を画面いっぱいに大きく描く
@@ -3248,7 +3115,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     [rf],
   )
 
-  const { nodes, edges, scene } = useMemo(() => {
+  const { nodes, edges, scene, lineClip } = useMemo(() => {
     if (!all || !laid) return { nodes: [] as Node[], edges: [] as Edge<EdgeData>[], scene: undefined }
     const spec = all.spec
     const comps = new Map(spec.components.map((c) => [c.id, c]))
@@ -3287,7 +3154,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         if (route.active) travel.set(k, k.from === x.from ? "forward" : "back")
         if (route.active && route.active.length > 1) slots.set(k, [route.active.indexOf(j), route.active.length])
       })
-    // 自分自身への手順のうち、いま光らせる番号(再生していないときはなし)。吹き出しは、場面の最初の手順が自分自身への手順ならそのコンポーネントに付ける
+    // 自分自身への手順のうち、いま光らせる番号(再生していないときはなし)。吹き出しは、注釈のある最初の手順が自分自身への手順ならそのコンポーネントに付ける
     const loopsOn = new Set(route?.active?.flatMap((j) => (route.steps[j].from === route.steps[j].to ? [route.nums[j]] : [])))
     // ラベルの行を光らせる・印の色にする手順の番号(手順図の側でラベルの行の頭に書いた丸数字)
     const head = (j: number) => route?.nums[j] ?? ""
@@ -3322,18 +3189,12 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       for (const l of [...(out.get(focusComp) ?? []), ...(into.get(focusComp) ?? [])]) related.add(l.from).add(l.to)
     }
     const nodes: Node[] = []
-    // 箱の吹き出しに並べる、その箱が出てくる手順図・API・テーブル(usedIn。検索の索引と同じ対応)。移れる所(文書のどこかに置いたもの)だけ。
-    // 吹き出しは大きく見る画面だけに出すので、本文の縮図では求めない
-    const placed = (id: string) => model.placements.has(id) || !!document.querySelector(`main [data-ref="${CSS.escape(id)}"]`)
-    const usesOf = (id: string) => {
-      if (overlay === null) return undefined
-      const ids = usedIn(model, id).filter(placed)
-      return ids.length ? ids : undefined
-    }
     const compNode = (n: ElkNode, parentId: string | undefined): Node<CompData> => {
       const c = comps.get(n.id)!
       const box = all.sizes.get(c.id)
       const state = !active ? "idle" : related.has(c.id) ? "rel" : "dim"
+      const desc = c.desc?.trim()
+      const tip = overlay !== null && focusComp === c.id && (hover?.step ? heads?.tips[hover.step] : desc)
       return {
         id: c.id,
         type: "comp",
@@ -3347,7 +3208,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           id: c.id,
           name: c.name,
           tech: c.tech,
-          desc: c.desc,
+          desc,
           kind: c.kind,
           icon: c.icon,
           provider: ownProvider(spec, c),
@@ -3367,7 +3228,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           tags: laid.tags.get(c.id) ?? {},
           attach: box?.attach.length ? box.attach : undefined,
           hubs: box && (box.hubs.out.length || box.hubs.into.length) ? box.hubs : undefined,
-          uses: usesOf(c.id),
+          tip: tip && (hover?.step ? <span data-step-tip>{tip}</span> : <span data-tip-desc>{tip}</span>),
         },
         draggable: false,
         // 指を置いたコンポーネント・キーボードで選んだコンポーネントを、ほかのコンポーネントと線のラベルの層より前に出す(説明の吹き出しが隠れないように)。React Flow が z-index をインラインで書くので ! で上書きする
@@ -3385,7 +3246,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     }
     const rects = new Map<string, Rect>()
     const titles: Rect[] = []
-    const zoneRects: Rect[] = []
     // 入れ子のゾーンは、外側を先に置き、中身は外側からの相対位置にする(React Flow の parentId)
     const add = (ns: ElkNode[], parentId?: string, ox = 0, oy = 0) => {
       for (const n of ns) {
@@ -3407,7 +3267,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
             zIndex: -1,
           })
           titles.push({ x: ox + n.x! + (t?.x ?? TITLE_X), y: oy + n.y! + TITLE_Y, w: t?.w ?? titleWidth(z), h: t?.h ?? TITLE_H })
-          zoneRects.push({ x: ox + n.x!, y: oy + n.y!, w: n.width ?? 0, h: n.height ?? 0 })
           add(n.children ?? [], n.id, ox + n.x!, oy + n.y!)
         } else {
           nodes.push(compNode(n, parentId))
@@ -3424,8 +3283,9 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       ...nodes.filter((n) => n.type === "comp").sort((a, b) => (Math.abs(at(a).y - at(b).y) > NH / 2 ? at(a).y - at(b).y : at(a).x - at(b).x)),
     ]
     nodes.splice(0, nodes.length, ...ordered)
-    // ラベルの真ん中を含むゾーンの数(入れ子の段)。ラベルはゾーンの枠線をまたがないように置かれるので、真ん中で決めてよい
-    const depthAt = (b?: Rect) => (b ? zoneRects.filter((z) => b.x + b.w / 2 > z.x && b.x + b.w / 2 < z.x + z.w && b.y + b.h / 2 > z.y && b.y + b.h / 2 < z.y + z.h).length : 0)
+    // ゾーンをまたいでも文字の背後に色の段差が出ないよう、線だけを文字の位置で切り抜く。
+    // 線の脇に並ぶ手順は左右の余白を切り抜かず、対応する縦線をつなげておく。
+    const lineClip = heads ? flowLineClip(laid.ext, laid.labelBoxes) : undefined
     const edges: Edge<EdgeData>[] = spec.connections.flatMap((k, i) => {
       if (!comps.has(k.from) || !comps.has(k.to)) return []
       const state = !active ? "idle" : isOn(k) ? (still ? "idle" : "on") : "dim"
@@ -3449,7 +3309,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
           labelBox: laid.labelBoxes[i],
           headBox: laid.headBoxes[i],
           heads,
-          depth: depthAt(laid.labelBoxes[i]),
+          lineClip: lineClip ? `url(#${stageId}-flow-clip)` : undefined,
           travel: state === "on" ? travel.get(k) : undefined,
           slot: slots.get(k),
           bubble: k === bubbleEdge && route?.bubble ? { content: route.bubble.content, ends: [k.from, k.to] } : undefined,
@@ -3469,21 +3329,6 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
     const litLabels = litIdx.flatMap((i) => (spec.connections[i].label && laid.labelBoxes[i] ? [laid.labelBoxes[i]!] : []))
     // 光っていない線のラベルとゾーンの見出しも、吹き出しでなるべく覆わない(覆うと、図のどこの話か・ほかの手順が読めなくなる)
     const marks = [...laid.labelBoxes, ...laid.headBoxes].flatMap((b, i) => (b && !litIdx.includes(i % laid.labelBoxes.length) ? [b] : []))
-    // コンポーネントごとの、指を置いたときに光るもの(説明の吹き出しは大きく見る画面だけなので、そこでだけ求める。上の related・isOn の指を置いたときと同じ決め方)
-    const folded = fold ? foldHubs(model.spec) : undefined
-    const around =
-      overlay === null
-        ? undefined
-        : new Map(
-            [...rects.keys()].map((id) => {
-              const on = spec.connections.flatMap((k, i) => (comps.has(k.from) && comps.has(k.to) && (k.from === id || k.to === id) ? [i] : []))
-              const near = new Set([id, ...on.flatMap((i) => [spec.connections[i].from, spec.connections[i].to])])
-              for (const l of [...(folded?.out.get(id) ?? []), ...(folded?.into.get(id) ?? [])]) near.add(l.from).add(l.to)
-              const labels = on.flatMap((i) => (spec.connections[i].label && laid.labelBoxes[i] ? [laid.labelBoxes[i]!] : []))
-              const quiet = [...laid.labelBoxes, ...laid.headBoxes].flatMap((b, i) => (b && !on.includes(i % laid.labelBoxes.length) ? [b] : []))
-              return [id, { nodes: [...near], labels, marks: quiet }]
-            }),
-          )
     const texts = [...laid.labelBoxes, ...laid.headBoxes].filter((b): b is Rect => !!b)
     const scene: Scene = {
       rects,
@@ -3495,12 +3340,11 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       titles,
       wires: laid.paths.filter((p) => p.length > 1),
       texts,
-      around,
     }
-    return { nodes, edges, scene }
-    // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven・routeKey)で比べる
+    return { nodes, edges, scene, lineClip }
+    // highlight は呼び出しごとに新しい配列になりうるので、中身(hlGiven)で比べる
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, laid, dir, model, changed, hover, hlGiven, routeKey, setHover, overlay])
+  }, [all, laid, dir, model, changed, hover, hlGiven, route, setHover, overlay, stageId])
 
   // 再生で手順が変わったら、いまの手順のラベルと、光っている線の両端のコンポーネントが枠の外にあるとき、枠の中へ送る。
   // 縮めずに描いた大きな図では、手順が枠の横の外にあり、本文をスクロールしても見えないため。ラベルだけを入れると、線の行き先のコンポーネントが枠の外に切れたまま残る
@@ -3558,6 +3402,8 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
       data-capture-extra={thumb ? undefined : FRAME_EXTRA}
       // キーボードでコンポーネント(とその中の札)を選んだら、指を置いたときと同じくそのコンポーネントの線を強調する
       onFocus={(e) => {
+        // 注釈のリンクや添付へ Tab で移る途中に、手前の箱の説明で注釈を置き換えない。
+        if (route?.bubble) return setHover(null)
         const id = (e.target as HTMLElement).closest<HTMLElement>(".react-flow__node-comp")?.dataset.id
         if (id) setHover({ node: id })
       }}
@@ -3571,8 +3417,17 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
         </div>
       )}
       <SceneCtx value={scene ?? EMPTY_SCENE}>
-        <DockCtx value={dockValue}>
+        <DockCtx value={dock}>
           <JumpCtx value={jump}>
+            {lineClip && (
+              <svg aria-hidden="true" width="0" height="0" className="absolute pointer-events-none">
+                <defs>
+                  <clipPath id={`${stageId}-flow-clip`} clipPathUnits="userSpaceOnUse">
+                    <path d={lineClip} clipRule="evenodd" />
+                  </clipPath>
+                </defs>
+              </svg>
+            )}
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -3583,7 +3438,7 @@ function Canvas({ highlight: given_hl, route }: { highlight?: string[]; route?: 
               nodesFocusable={false}
               edgesFocusable={false}
               elementsSelectable={false}
-              onNodeMouseMove={(_, n) => n.type === "comp" && setHover({ node: n.id })}
+              onNodeMouseMove={(e, n) => n.type === "comp" && setHover({ node: n.id, step: (e.target as Element).closest<HTMLElement>("[data-loop]")?.dataset.loop })}
               onNodeMouseLeave={() => setHover(null)}
               onEdgeMouseMove={(_, e) => setHover({ edge: parseInt(e.id.slice(1)) })}
               onEdgeMouseLeave={() => setHover(null)}

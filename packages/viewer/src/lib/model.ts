@@ -2,13 +2,17 @@ import type { LiveExample, LiveRuntimes, DocImage, Guide, SpecSummary } from "@s
 import {
   allBlocks,
   CHANGE_LABEL,
+  componentLabel,
   docPages,
   drillPages,
+  elementRef,
   elements,
   pageOrder,
   pagePlacements,
   specBlocks,
   specCodes,
+  storyFlows,
+  plainMarkdown,
   type Bucket,
   type DocPage,
   type CodeRef,
@@ -26,24 +30,9 @@ import {
 import { compIcon } from "./cloudIcons.ts"
 
 export { CHANGE_LABEL }
+export { ELEMENT_KIND as KIND } from "@shinaps/devview-schema"
 
 export type RefKind = ElementKind
-
-/**
- * 種類ごとの呼び名・タイトルで出すか(ID より中身の文が大事な種類)。
- * コピーの文・検索・文書の部品で同じ言葉を使う
- */
-export const KIND: Record<RefKind, { label: string; titled?: boolean }> = {
-  zone: { label: "ゾーン" },
-  component: { label: "コンポーネント" },
-  story: { label: "ストーリー", titled: true },
-  flow: { label: "手順図", titled: true },
-  endpoint: { label: "API" },
-  table: { label: "テーブル" },
-  bucket: { label: "バケット" },
-  model: { label: "クラス図", titled: true },
-  view: { label: "段階の図", titled: true },
-}
 
 interface Ref {
   id: string
@@ -93,6 +82,13 @@ export interface Model {
   drills: Map<string, string>
 }
 
+/** 図の箱で表示する参照名に、チップのアイコンと左右の余白を足して測る。 */
+export const diagramText = (model: Model, text: string) =>
+  plainMarkdown(text, (id) => {
+    const ref = model.refs.get(id)
+    return ref ? ref.label + "\u2003\u2003" : id
+  })
+
 /**
  * コードの場所を、要素のIDと同じく右クリックのコピー(data-copy)で指すときのキー。
  * 要素のIDは "code:" で始まらない前提。
@@ -123,21 +119,18 @@ export function buildModel(given: Spec, file?: string, images: Record<string, Do
     components: given.components.map((c) => ({
       ...c,
       icon: compIcon(c),
-      ...(c.count ? { name: `${c.name} ×${c.count}`, count: undefined } : {}),
+      ...(c.count ? { name: componentLabel(c), count: undefined } : {}),
       ...(!c.tech && c.service && SERVICES[c.service] ? { tech: SERVICES[c.service].name } : {}),
     })),
   }
   const raw = new Map<string, { replacedBy?: string }>()
   const all = elements(spec)
-  for (const e of all) raw.set(e.id, e.item)
   const refs = new Map<string, Ref>()
   for (const e of all) {
-    const x = e.item as Record<string, string>
-    const label = e.kind === "endpoint" ? `${x.method} ${x.path}` : e.kind === "component" || e.kind === "zone" ? x.name : e.id
-    const title = { component: x.tech, story: x.want, flow: x.title, endpoint: x.summary, view: x.title, model: x.title }[e.kind as string]
-    refs.set(e.id, { id: e.id, kind: e.kind, label, title })
+    raw.set(e.id, e.item)
+    refs.set(e.id, elementRef(e))
   }
-  const flowsOfStory = new Map(spec.stories.map((st) => [st.id, spec.flows.filter((f) => st.refs.includes(f.id) || f.steps.some((x) => x.story === st.id))]))
+  const flowsOfStory = new Map(spec.stories.map((st) => [st.id, storyFlows(st, spec.flows)]))
 
   const backlinks = new Map<string, Set<string>>()
   for (const s of spec.stories) [...s.refs, ...flowsOfStory.get(s.id)!.map((f) => f.id)].forEach((r) => add(backlinks, r, s.id))

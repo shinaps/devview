@@ -8,7 +8,7 @@ import { documentSpec, KIND, type Model, type RefKind } from "../lib/model"
 import { refName, shown, texts } from "../lib/refIndex"
 import { useSpecData, useUI } from "../lib/store"
 import { KindGlyph } from "./parts"
-import { selectStep } from "./FlowSteps"
+import { selectStep } from "../doc/Flow"
 import { copyText } from "../lib/clipboard"
 import { arrive, land, mark } from "../lib/land"
 import { pushPlace } from "../lib/nav"
@@ -124,7 +124,7 @@ function refGroups(model: Model): Group[] {
       // 図(view)だけは段階に添付され、文書中に単体で置かれなくても開ける。
       .filter((r) => r.kind === kind && (kind === "view" || placed.has(r.id) || model.placements.has(r.id)))
       .map((r) => {
-        const text = KIND[r.kind].titled ? `${r.label} ${r.title ?? ""}` : r.label
+        const text = r.label
         // 図(view)は、ID の並びで見せる要素の中身の文でも引けるようにする(スナップショットの列名などは図のデータそのものに入っている)
         const view = kind === "view" ? model.spec.views.find((v) => v.id === r.id) : undefined
         // 中身の文は、要素の ID だけの値(手順の from・to の「dlq」など)と文の中の [[ID]] を表示名にして出す。引くときは ID のままでも当たる
@@ -140,7 +140,7 @@ function refGroups(model: Model): Group[] {
           text,
           page,
           icon: comp ? <KindGlyph kind={comp.kind} className="[&_svg]:text-kind!" /> : <Icon strokeWidth={1.75} aria-hidden="true" />,
-          names: [text, r.id, ...(KIND[r.kind].titled && r.title ? [r.title] : [])].map(searchText),
+          names: [text, r.id].map(searchText),
           keywords: [...new Set([r.title ?? "", ...raw, ...more].map(searchText))],
           details: more,
         }
@@ -215,21 +215,19 @@ function Hi({ text, needle }: { text: string; needle: string }) {
   )
 }
 
-/**
- * 手順の文に当たった手順図の候補を選んだとき、当たった手順を選んだ状態にして吹き出しを出し、光らせる(手順図のカードに着くだけだと、
- * 文は吹き出しにしか出ないので、何も書かれていない図に着いたように見える)。本文の手順図は縮図なので、手順図の口(selectStep)が大きく見る画面を開いて、その手順を選ぶ。
- * フォーカスは大きく見る画面の再生の操作のバーの、その区切りのボタンへ移す。区切った続きの図ではその手順の図が今の図になる。
- * カードへ送り終えてから選ぶ(閉じたときに、本文のそのカードに戻るように)。
- * 着いた先(検索を閉じたときにフォーカスを移す所)のカードを返す。手順図がなければ undefined(呼び手はカードへ移る)
- */
-function goStep(id: string, scene: number): HTMLElement | undefined {
-  const card = document.querySelector<HTMLElement>(`main [data-ref="${CSS.escape(id)}"]`)
-  if (!card?.querySelector("[data-flow-steps]")) return undefined
+type StepHit = { scene: number; num: string; note: boolean }
+
+/** 分岐・並列では同じ場面に複数の手順がある。検索に当たったラベルか注釈を直接示す。 */
+function goStep(id: string, { scene, num, note }: StepHit): HTMLElement | undefined {
+  const block = `[data-flow-block][data-ref="${CSS.escape(id)}"]`
+  const card = document.querySelector<HTMLElement>(`main ${block}`)
+  if (!card) return undefined
   pushPlace(id)
   arrive(card, () => {
-    selectStep(card, id, scene)
-    // 大きく見る画面が開き、吹き出しが出て、見える所まで送り終える(位置が数フレーム止まる)のを待ってから、区切りのボタンへフォーカスを移して光らせる
-    const find = () => document.querySelector<HTMLElement>(`[data-overlay] [data-stage][data-current] [data-bubble][data-side] > div:has([data-scene="${scene}"])`)
+    selectStep(card, scene)
+    // 注釈のない手順では吹き出しを待たず、ラベルの位置が落ち着いたら再生バーにフォーカスを移す。
+    const target = note ? `[data-bubble][data-side] [data-scene="${scene}"] [data-note="${num}"]` : `:is([data-step="${num}"],[data-loop="${num}"])[data-on]`
+    const find = () => document.querySelector<HTMLElement>(`[data-overlay] ${block} [data-stage][data-current] ${target}`)
     let last = ""
     let still = 0
     let left = 180
@@ -240,7 +238,7 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
       still = el && at === last ? still + 1 : 0
       last = at
       if (el && (still >= 6 || left <= 0)) {
-        document.querySelector<HTMLElement>("[data-overlay] [data-player] [data-progress]")?.focus({ preventScroll: true })
+        el.closest(block)?.querySelector<HTMLElement>("[data-player] [data-progress]")?.focus({ preventScroll: true })
         return mark(el)
       }
       if (left-- > 0) requestAnimationFrame(look)
@@ -253,7 +251,7 @@ function goStep(id: string, scene: number): HTMLElement | undefined {
 /**
  * コンポーネントを選んだとき、本文の構成図の縮図の中にその箱があれば、縮図へ送ってから大きく見る画面を開き、その箱を枠に入れて光らせる(expandFocus)。
  * 本文の縮図で光らせるだけにしないのは、縮図は列の幅に縮めた図で、箱の名前や線のラベルが読める大きさでないことが多く、
- * 箱の説明やその箱が出てくる手順図・API(箱の吹き出し)も大きく見る画面にしか出ないため(手順を選んだときに大きく見る画面で見せる goStep と同じ考え)。
+ * 箱の説明も大きく見る画面にしか出ないため(手順を選んだときに大きく見る画面で見せる goStep と同じ考え)。
  * 先に縮図へ送るのは、閉じたときに本文のその図の所に戻るように。着いた先の縮図を返す。構成図の縮図になければ undefined(呼び手はカードへ移る)
  */
 function goComp(id: string): HTMLElement | undefined {
@@ -325,8 +323,8 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
     else if (value === "act:html") saveHtml()
     else if (model.refs.get(id)?.kind === "view") openView(id)
     else {
-      const scene = stepHit(id)
-      const seg = scene === undefined ? (model.refs.get(id)?.kind === "component" ? goComp(id) : undefined) : goStep(id, scene)
+      const hit = stepHit(id)
+      const seg = hit ? goStep(id, hit) : model.refs.get(id)?.kind === "component" ? goComp(id) : undefined
       if (seg) dest.current = seg
       else {
         go(id)
@@ -334,15 +332,17 @@ export function CommandPalette({ open, onOpenChange, returnTo }: { open: boolean
       }
     }
   }
-  // 名前ではなく手順の文に当たった手順図なら、当たった手順の場面の番号(分岐の枝は、枝をまとめた場面)
-  const stepHit = (id: string): number | undefined => {
+  const stepHit = (id: string): StepHit | undefined => {
     const flow = model.flows.get(id)
     const ref = model.refs.get(id)
     if (!flow || !needle || !ref || searchText(`${ref.label} ${ref.title ?? ""} ${id}`).includes(needle)) return undefined
-    const i = flow.steps.findIndex((st) => texts(st).some((t) => searchText(t).includes(needle) || searchText(shown(t, model)).includes(needle)))
+    const matches = (t: string) => searchText(t).includes(needle) || searchText(shown(t, model)).includes(needle)
+    const i = flow.steps.findIndex((st) => texts(st).some(matches))
     if (i < 0) return undefined
-    const k = flowScenes(flow.steps).scenes.findIndex((sc) => sc.includes(i))
-    return k < 0 ? undefined : k
+    const { scenes, nums } = flowScenes(flow.steps)
+    const scene = scenes.findIndex((sc) => sc.includes(i))
+    const { say, label } = flow.steps[i]
+    return scene < 0 ? undefined : { scene, num: nums[i], note: !!say && !matches(label) && matches(say) }
   }
   return (
     <CommandDialog

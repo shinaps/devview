@@ -63,7 +63,7 @@ PM 2026-12-20
 ```devview web api files
 ```
 
-```devview F-1
+```devview US-1
 ```
 
 **サムネイルの保存をやめると**

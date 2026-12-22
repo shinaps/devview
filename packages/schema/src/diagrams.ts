@@ -16,7 +16,7 @@ const Change = z.enum(["new", "modified", "removed"])
  */
 const Attach = doc(
   z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(Id)).optional(),
-  "この箱に添付する図(`V-n`。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る",
+  "この箱に添付する図(図の id。複数なら配列)。箱の下に小さな印が付き、押すと全画面でその図が出る",
 )
 
 const Member = z.object({

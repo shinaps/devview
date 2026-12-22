@@ -24,8 +24,7 @@
       "kind": "browser",
       "tech": "React",
       "zone": "user",
-      "change": "modified",
-      "desc": "アップロード画面と一覧を足す。"
+      "change": "modified"
     },
     {
       "id": "api",
@@ -34,7 +33,6 @@
       "tech": "Workers + Hono",
       "zone": "cf",
       "change": "modified",
-      "desc": "署名付きURLの発行と登録を受ける。",
       "service": "cloudflare/workers"
     },
     {
@@ -136,53 +134,47 @@
         {
           "from": "web",
           "to": "api",
-          "label": "URL発行",
-          "say": "利用者が写真を選ぶと、画面はまず API に「アップロード先の URL をください」と頼みます。",
+          "label": "送信用 URL を依頼",
           "story": "US-1"
         },
         {
           "from": "api",
           "to": "files",
-          "label": "署名",
-          "say": "API は R2 の鍵で、5分だけ有効な書き込み用の URL に署名します。鍵そのものは画面に渡しません。",
+          "label": "URL に署名",
+          "say": "署名付き URL は発行から5分間有効です。",
           "story": "US-1",
           "must": true
         },
         {
           "from": "api",
           "to": "web",
-          "label": "URL",
-          "say": "署名した URL を画面に返します。ここまでは小さなやりとりだけで、写真の中身はまだ動いていません。",
+          "label": "署名付き URL を返す",
           "type": "return",
           "story": "US-1"
         },
         {
           "from": "web",
           "to": "api",
-          "label": "ファイル送信",
-          "say": "旧方式では、写真の中身を Worker が受け取って R2 に書いていました。この手順はなくなります。",
+          "label": "写真を API に送信",
           "story": "US-1",
           "change": "removed"
         },
         {
           "from": "web",
           "to": "files",
-          "label": "PUT",
-          "say": "画面は、もらった URL に写真を直接 PUT します。Worker を通らないので、リクエストの大きさの上限にかかりません。",
+          "label": "写真を直接送信",
           "story": "US-1"
         },
         {
           "from": "web",
           "to": "api",
-          "label": "登録",
-          "say": "送り終えたら、画面は API に「この写真を登録して」と伝えます。",
+          "label": "写真の登録を依頼",
           "story": "US-1"
         },
         {
           "from": "api",
           "to": "db",
-          "label": "INSERT",
-          "say": "API が D1 に写真の行を書き込み、一覧に出るようになります。",
+          "label": "保存先を記録",
           "story": "US-1"
         }
       ]

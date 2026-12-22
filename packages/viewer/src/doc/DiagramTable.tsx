@@ -1,7 +1,8 @@
-import { useContext, useState, type ReactNode } from "react"
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { FigureOnlyCtx, StagedCtx, useOverlayHeight } from "@/lib/overlay"
+import { onReveal } from "@/lib/select"
 
 const frame = "overflow-x-auto rounded-xl border border-line bg-panel"
 const pairedGrid = "grid items-start gap-5 @min-[62rem]:grid-cols-2"
@@ -33,6 +34,16 @@ export function DiagramTable<T>({ label, rows, columns, diagram, preview, header
   const overlay = useOverlayHeight()
   const staged = useContext(StagedCtx)
   const figureOnly = useContext(FigureOnlyCtx)
+  const table = useRef<HTMLDivElement>(null)
+  // 表に切り替えた後も、図の中にしかない参照先へ本文や再生注釈から移れるようにする。
+  useEffect(() => {
+    if (mode !== "表" || overlay !== null || staged !== null || figureOnly) return
+    return onReveal((id) => {
+      if (!table.current?.querySelector(`[data-diagram-ref="${CSS.escape(id)}"]`)) return false
+      setMode("両方")
+      return true
+    })
+  }, [mode, overlay, staged, figureOnly])
   // 拡大・単体画像では図を全幅で描く。再生用の操作を本文と重複させない。
   if (overlay !== null || figureOnly)
     return (
@@ -60,7 +71,7 @@ export function DiagramTable<T>({ label, rows, columns, diagram, preview, header
       {header ? header(controls) : <div className="mb-2">{controls}</div>}
       <div className={mode === "両方" ? pairedGrid : "grid"}>
         {mode !== "図" && (
-          <div className={pairedPanel}>
+          <div ref={table} className={pairedPanel}>
             <Table aria-label={label} className="text-left leading-6">
               <TableHeader className="bg-soft">
                 <TableRow>

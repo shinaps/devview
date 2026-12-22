@@ -72,7 +72,7 @@ export const onExpandFocus = (f: (el: Element, id: string) => void) => {
 }
 
 /**
- * 大きく見る画面と段階の図のモーダルを閉じる頼み。中から文書のほかの所へ移るとき(構成図の箱の吹き出しの手順図・API のチップ)に、
+ * 大きく見る画面と段階の図のモーダルを閉じる頼み。図の注釈の参照などから本文へ移るときに、
  * 開いたままだと移った先が画面の裏に隠れるので、先に閉じる
  */
 const LEAVE_EVENT = "devview:leave-overlay"

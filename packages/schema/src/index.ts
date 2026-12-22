@@ -37,7 +37,7 @@ export * from "./calendar.js"
 import { isLane, isLaneLang, laneAttachments, laneWarnings, parseLane, type LaneBlock } from "./lanes.js"
 export * from "./lanes.js"
 import { isFigureLang, parseFigure, type Figure, type FigureIssue } from "./figures.ts"
-import { inlineMaths, renderMath } from "./math.ts"
+import { INLINE_MATH_SOURCE, inlineMaths, renderMath } from "./math.ts"
 
 export * from "./figures.ts"
 export * from "./calc.ts"
@@ -278,7 +278,7 @@ const CompId = doc(Id, "コンポーネント id")
  */
 export const Attach = doc(
   z.preprocess((v) => (typeof v === "string" ? [v] : v), z.array(Id)).optional(),
-  "この段階に添付する図(`V-n`。複数なら配列)。小さな印が付き、押すと全画面でその図が出る",
+  "この段階に添付する図(図の id。複数なら配列)。小さな印が付き、押すと全画面でその図が出る",
 )
 /** 添付の書き方(文字列か配列)を、ID の並びにする */
 export const attachIds = (x: { attach?: string | string[] } | undefined): string[] => (x?.attach === undefined ? [] : typeof x.attach === "string" ? [x.attach] : x.attach)
@@ -404,26 +404,51 @@ const Connection = z.object({
 })
 
 export const Story = z.object({
-  id: doc(Id, "US-n"),
+  id: doc(Id, "ストーリーの参照名（例 share-photo）"),
   who: Text,
   want: Text,
   why: Text.default(""),
   acceptance: z.array(Text).default([]),
-  refs: doc(z.array(Id).default([]), "実現する `F-n` / `E-n` / コンポーネント id"),
+  refs: doc(z.array(Id).default([]), "実現に使う手順図・API・コンポーネントの id"),
 })
+
+/** 行の中の書き方。長い一致から順に試し、合わないところは文字のまま出す */
+// コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
+// 最後の選択肢は [[ ]] で囲まない要素の ID(データの文だけでチップにする)。前後が英数字・-・_ なら語の一部(「COVID-19」など)なので取らない
+// 最後の組は文の中の数式 $…$(値段の $ と取り違えない決まりは schema の INLINE_MATH_SOURCE)。コードの組が先に当たるので、`$x$` はコードのまま
+export const INLINE_MARKDOWN = new RegExp(
+  String.raw`(\`+)(.+?)(?<!\`)\1(?!\`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])|` + INLINE_MATH_SOURCE,
+  "g",
+)
+
+/** 注釈の検証とホバー、図表の計測で同じ表示文字列を使う。コード内や解決後の名前を再び参照として展開しない。 */
+export function plainMarkdown(text: string, label: (id: string) => string = (id) => id): string {
+  return text.replace(INLINE_MARKDOWN, (all, _, code, strong, ref, link, _href, bare) => {
+    if (strong) return plainMarkdown(strong, label)
+    if (ref || bare) return label((ref ?? bare).trim())
+    return code ?? link ?? all
+  })
+}
+
+// 語尾の句点だけ足した注釈も、ラベルの繰り返しとして扱う。
+const stepText = (s: string) =>
+  s
+    .trim()
+    .replace(/[。.!！]+$/, "")
+    .trim()
 
 const Step = z.object({
   from: doc(Id, "participants のどれか"),
   to: doc(Id, "participants のどれか"),
-  label: doc(Text, "手順番号は自動で付くので書かず、処理だけを短く書く(例: 写真の URL をもらう)。図では「from → to: label」と1行で読む"),
+  label: doc(Text, "図と表で読めるように、対象と操作・結果を1行で短く書く(例: 送信用 URL を発行)。手順番号は自動。分岐条件は when に書く"),
   type: doc(z.enum(["call", "return", "async"]).optional(), "`call` 既定 / `return` / `async`"),
-  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。再生しなくても分かるよう、手順図のその手順のラベルを太字にして注意の色の地を敷く(say は指を置くと出る)"),
-  say: doc(Text, "手順の説明(1〜2文)。何が起きて、なぜそうするかを語るように書く。再生のときに図と一緒に出す"),
+  must: doc(z.boolean().optional(), "見落とすと困る要点なら true。図のラベルを太字にする"),
+  say: doc(Text.optional(), "省略可。設計の理由や例外など、図を読むのに必須でない補足だけを短く書く。指定した手順だけ拡大時のホバーと再生で表示する"),
   when: doc(
     Text.optional(),
     "分岐の枝の条件(例: 上限内なら)。続けて書いた when のある手順は、どれか1つだけが起きる1つの分岐になり、図では通し番号と条件名で示す。枝は2つ以上、同じ from から。同じ when をもう一度書いた手順はその枝の続き。when のない手順に戻ると、終わっていない枝の合流",
   ),
-  end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「終わり」の札が付く"),
+  end: doc(z.boolean().optional(), "その枝の流れがこの手順で終わるなら true(when のある手順の、その枝の最後に付ける)。図のラベルに「（終了）」が付く"),
   // 「5分たったら」をラベルや when の文に埋めると、何かを待つ・時刻で起動する手順なのか、ほかの手順と見分けられない
   timer: doc(
     Text.optional(),
@@ -435,7 +460,7 @@ const Step = z.object({
     "同時に走る手順なら true(例: 3つのストアの削除を並列に始める)。続けて parallel を付けた手順(2つ以上、when なし)が1つの並列のまとまりになり、再生では同時に光り、図では通し番号と「並列」で示す。まとまりの次の parallel のない手順が合流(全部が済むのを待つ)",
   ),
   /** 図では連続する同じストーリーの手順を帯でまとめる */
-  story: doc(Id.optional(), "US-n"),
+  story: doc(Id.optional(), "ストーリーの id"),
   change: Change.optional(),
   attach: Attach,
 })
@@ -513,7 +538,7 @@ export const stepMark = (n: number) => (n >= 1 && n <= 20 ? String.fromCodePoint
 export const stepNumber = (mark: string) => mark.replace(/^[\u2460-\u2473]/, (c) => String(c.codePointAt(0)! - 0x2460 + 1)).replace(/^\((\d+)\)/, "$1")
 
 export const Flow = z.object({
-  id: doc(Id, "F-n"),
+  id: doc(Id, "手順図の参照名（例 upload-photo）。画面には title を表示する"),
   title: Text,
   participants: doc(z.array(Id).min(1), "手順図に出てくるコンポーネント id"),
   steps: z.array(Step).min(1),
@@ -582,7 +607,7 @@ const MethodName = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "ANY", "quer
 const Method = z.preprocess((v) => (v === "*" || v === "all" || v === "ALL" ? "ANY" : v), MethodName)
 
 export const Endpoint = z.object({
-  id: doc(Id, "E-n"),
+  id: doc(Id, "API の参照名（例 issue-upload-url）"),
   // REST の動詞だけだと、tRPC・GraphQL・gRPC のような手続き名の API を「POST /api/trpc/x」と無理に書くことになるので、手続き型の種類も受ける
   method: doc(
     Method,
@@ -736,12 +761,12 @@ const ViewTable = Table.extend({ store: CompId.optional(), columns: z.array(View
 export type ViewTable = z.infer<typeof ViewTable>
 
 export const View = z.object({
-  id: doc(Id, "V-n"),
+  id: doc(Id, "図の参照名（例 before-migration）"),
   title: doc(Text, "印とモーダルに出す題(例: 段階1 列を足す)"),
   ids: doc(z.array(Id).optional(), "見せる要素の ID(文書の devview の囲みに並べるものと同じ)"),
   base: doc(
     Id.optional(),
-    '元にする前の図(`V-n`)。元の図の段階を終えた後のテーブル(削除した列・テーブルを除き、change を外したもの)に、この図の tables を差として重ねる。差には足す列(元にない名前)・変える列(同じ名前か renamedFrom。書いた属性だけ差し替え、before は元との違いから作る)・消す列(`change: "removed"`)だけを書く。列の説明(desc)はその段階のものなので引き継がない',
+    '元にする前の図(図の id)。元の図の段階を終えた後のテーブル(削除した列・テーブルを除き、change を外したもの)に、この図の tables を差として重ねる。差には足す列(元にない名前)・変える列(同じ名前か renamedFrom。書いた属性だけ差し替え、before は元との違いから作る)・消す列(`change: "removed"`)だけを書く。列の説明(desc)はその段階のものなので引き継がない',
   ),
   tables: doc(z.array(ViewTable).optional(), "その段階のテーブル定義のスナップショット(base を書いたら差だけ)。ER図で描く(change・before で変わった所を強調)"),
   zones: doc(z.array(Zone).optional(), "その段階の構成のスナップショット(インラインの構成図と同じ書き方)"),
@@ -778,7 +803,7 @@ export const Spec = z.object({
   data: z.object({ tables: z.array(Table).default([]), buckets: z.array(Bucket).default([]) }).default({ tables: [], buckets: [] }),
   // 箱と線の図(diagrams.ts)。どれも1つの図が1つの要素で、文書に ```devview <id> で置く
   models: doc(z.array(ClassModel), "クラス図・ドメインモデル").default([]),
-  views: doc(z.array(View), "段階に添付する図。手順(steps)・コンポーネント(components)の attach で添付し、本文では [[V-n]] でも押せる").default([]),
+  views: doc(z.array(View), "段階に添付する図。手順(steps)・コンポーネント(components)の attach で添付し、本文では [[図のid]] でも押せる").default([]),
   // 文書(Markdown)。エージェントは JSON の中ではなく、同じ名前の .md(<id>.md)に書き、CLI が読み込んでここに入れる。
   // 長い Markdown を JSON の文字列に入れると、改行や引用符の書き方で崩れやすいため
   layout: internal(layout.optional()),
@@ -794,6 +819,10 @@ export type Story = z.infer<typeof Story>
 export type Flow = z.infer<typeof Flow>
 type Step = z.infer<typeof Step>
 export type Endpoint = z.infer<typeof Endpoint>
+
+/** 文書でストーリーに付く手順図は、手順側から結んだものも含む。 */
+export const storyFlows = (story: Story, flows: Flow[]) => flows.filter((f) => story.refs.includes(f.id) || f.steps.some((s) => s.story === story.id))
+
 /** 本文と書き出しで同じ順に、分岐するオブジェクトとその位置を取り出す。 */
 export function responseUnions(response: Endpoint["response"]) {
   if (response?.union) return [{ path: "", union: response.union }]
@@ -1387,7 +1416,7 @@ export function statDuplicates(spec: Spec, blocks: DocBlock[]): { line: number; 
     // 評価で、グラフ・トレースにある数を避けて性能・障害の型の指標のカードごと落とした
     else if (b.type !== "stats" && b.type !== "compare" && b.type !== "select" && b.type !== "code" && b.type !== "diff" && b.type !== "chart" && b.type !== "trace")
       places.push({ at: `文書 ${b.line} 行目`, hay: statKey(JSON.stringify(b, (k, v) => (k === "line" ? undefined : v))) })
-  // データは、本文の大きさのカードに出る要素だけを照らす(コンポーネント・ゾーンの desc は吹き出し、手順の say は再生にしか出ず、
+  // データは、本文の大きさのカードに出る要素だけを照らす(コンポーネント・ゾーンの desc と手順の say は吹き出しにしか出ず、
   // 前提は試算の元を書く所なので、手引きどおりに書くと重なる)。どの要素に出るかを ID(なければ名前)で示す
   const shown = {
     stories: spec.stories,
@@ -2745,10 +2774,11 @@ function docMentions(spec: Spec, blocks = specBlocks(spec), chips = true): Set<s
     if (b.type === "list") LIST_KINDS[b.what].ids(spec).forEach((id) => out.add(id))
     if (chips) [...chipIds(b), ...bareIds(b).filter((id) => ids.has(id))].forEach((id) => out.add(id))
   }
-  // ストーリーと手順図は1つの部品なので、どちらを置いても両方が描かれる
+  // ストーリーを置くと関連する手順図も描かれる。手順図だけを置いたページにはストーリーの見出しはない。
   for (const st of spec.stories) {
-    if (out.has(st.id)) st.refs.filter((r) => chips || spec.flows.some((f) => f.id === r)).forEach((r) => out.add(r))
-    else if (st.refs.some((r) => spec.flows.some((f) => f.id === r) && out.has(r))) out.add(st.id)
+    if (!out.has(st.id)) continue
+    if (chips) st.refs.forEach((r) => out.add(r))
+    storyFlows(st, spec.flows).forEach((f) => out.add(f.id))
   }
   return out
 }
@@ -2911,7 +2941,7 @@ export function docBodyProse(doc: string, blocks = parseDoc(doc)): number {
 export type InlineFigure = { spec: Spec; warnings: Issue[]; kind: "arch" | "flow"; label: string }
 const INLINE_SHAPE =
   '囲みの中身が JSON のオブジェクトとして読めません(構成図は { "zones": [...], "components": [...], "connections": [...] }、手順図は { "components": [...], "flows": [...] } の形で書いてください)'
-export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "zones" | "connections">): InlineFigure | { error: string } {
+export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "zones" | "connections"> & { views?: View[] }): InlineFigure | { error: string } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -2963,7 +2993,8 @@ export function parseInlineSpec(text: string, data?: Pick<Spec, "components" | "
   }
   // 手順図はこの囲みに置いたものなので、検証のための文書にも置く(置かないと「文書に出てきません」の注意になる)
   const placedDoc = kind === "flow" ? (flowsRaw as unknown[]).map((f) => `\`\`\`devview ${String((f as { id?: unknown } | null)?.id)}\n\`\`\``).join("\n\n") : "-"
-  const r = validate({ ...merged, feature: { id: "inline", title: label }, doc: placedDoc })
+  // 囲みの注釈も文書の段階図を参照できる。図そのものは文書側で検証するため、ここでは表示名だけを引く。
+  const r = validateSpec({ ...merged, feature: { id: "inline", title: label }, doc: placedDoc }, data?.views)
   // 囲みに書いた所の誤り・注意だけを返す。データから引いた箱(配列の後ろに足した分)はデータの側で確かめている。
   // コンポーネント・手順に添付する図(attach)は文書のデータの views にあるので、ここでは確かめない(validate の図の確かめが文書の側で見る)。
   // 囲みにもデータにもない participants は上で知らせたので、validate の同じ誤りは重ねない
@@ -3018,17 +3049,33 @@ function checkStatesColumn(spec: Spec, ref: string, states: string[], at: string
     })
 }
 
-/** 要素の種類の呼び名。ID の重なりを知らせるとき、どこで重なったかを読める言葉で出す */
-const KIND_NAME: Record<ElementKind, string> = {
-  zone: "ゾーン",
-  component: "コンポーネント",
-  story: "ストーリー",
-  flow: "手順図",
-  endpoint: "API",
-  table: "テーブル",
-  bucket: "バケット",
-  model: "クラス図",
-  view: "図(views)",
+/** 参照を題で示す種類は、題がなければ種類名で示す。チェック、検索、コピー、表示で同じ名前を使う。 */
+export const ELEMENT_KIND: Record<ElementKind, { label: string; titled?: boolean }> = {
+  zone: { label: "ゾーン" },
+  component: { label: "コンポーネント" },
+  story: { label: "ストーリー", titled: true },
+  flow: { label: "手順図", titled: true },
+  endpoint: { label: "API" },
+  table: { label: "テーブル" },
+  bucket: { label: "バケット" },
+  model: { label: "クラス図", titled: true },
+  view: { label: "段階の図", titled: true },
+}
+
+type SpecElement = ReturnType<typeof elements>[number]
+
+export const componentLabel = (c: Component) => (c.count ? `${c.name} ×${c.count}` : c.name)
+const titleLabel = (kind: ElementKind, title?: string) => title?.trim() || ELEMENT_KIND[kind].label
+
+export function elementRef({ id, kind, item }: SpecElement) {
+  const x = item as { name: string; tech?: string; want?: string; summary?: string; title?: string; method?: string; path?: string }
+  const title = kind === "component" ? x.tech : kind === "story" ? x.want : kind === "endpoint" ? x.summary : x.title
+  let label = id
+  if (ELEMENT_KIND[kind].titled) label = titleLabel(kind, title)
+  else if (kind === "endpoint") label = `${x.method} ${x.path}`
+  else if (kind === "component") label = componentLabel(item as Component)
+  else if (kind === "zone") label = x.name
+  return { id, kind, label, title }
 }
 
 /**
@@ -3139,6 +3186,10 @@ function normalizedBlocks(page: DocPage, i: number, all: Set<string>): DocBlock[
 
 /** スキーマ検証と参照チェックをまとめて行う。 */
 export function validate(raw: unknown): Validation {
+  return validateSpec(raw)
+}
+
+function validateSpec(raw: unknown, documentViews?: View[]): Validation {
   const parsed = Spec.safeParse(raw)
   const removed = removedData(raw)
   const covered = (path: string) => removed.some((x) => path === x.path || path.startsWith(`${x.path}.`))
@@ -3148,7 +3199,7 @@ export function validate(raw: unknown): Validation {
     // その結果のうち、埋めた所とその下・仮の値が出てくる文(スキーマの誤りの言い換え)・もう出した文を除いてまとめて出す
     const fixed = repairData(Spec, raw)
     if (!fixed) return { ok: false, errors, warnings: [] }
-    const rest = validate(fixed.data)
+    const rest = validateSpec(fixed.data, documentViews)
     const seen = new Set(errors.map((x) => `${x.path}\n${x.message}`))
     const own = (x: Issue) => !seen.has(`${x.path}\n${x.message}`) && !x.message.includes(PLACEHOLDER) && !fixed.repaired.some((p) => x.path === p || x.path.startsWith(`${p}.`))
     return { ok: false, errors: [...errors, ...rest.errors.filter(own)], warnings: rest.warnings.filter(own) }
@@ -3184,17 +3235,24 @@ export function validate(raw: unknown): Validation {
     `ストア "${id}" がコンポーネントにありません。store には、それを置く DB・ストレージのコンポーネント(components の id)を書いてください。${candidates(pool, id)}`
 
   // 文書全体の ID は1つの名前空間(文の中の [[id]] や ```devview id がどれを指すか決まるように)。図の中だけの名前(クラス・レーン・手順の id)は数えない
-  const seen = new Map<string, string>()
-  const where = (x: { kind: ElementKind; path: string; key: string }) => `${KIND_NAME[x.kind]}(${x.path}.${x.key})`
-  const namespace = [...new Set(Object.values(KIND_NAME))].join("・")
+  const seen = new Map<string, SpecElement>()
+  const where = (x: SpecElement) => `${x.kind === "view" ? "図(views)" : ELEMENT_KIND[x.kind].label}(${x.path}.${x.key})`
+  const namespace = Object.values(ELEMENT_KIND)
+    .map((k) => k.label)
+    .join("・")
   for (const x of elements(spec)) {
     const prev = seen.get(x.id)
     if (prev)
       errors.push({
         path: `${x.path}.${x.key}`,
-        message: `ID "${x.id}" が ${prev} と ${where(x)} で重なっています。${namespace}の ID(テーブル・バケットは name)は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
+        message: `ID "${x.id}" が ${where(prev)} と ${where(x)} で重なっています。${namespace}の ID(テーブル・バケットは name)は同じ名前空間なので(文の中の [[${x.id}]] がどれか決まらない)、どちらかを別の名前にしてください`,
       })
-    else seen.set(x.id, where(x))
+    else seen.set(x.id, x)
+  }
+  const viewNames = documentViews?.length && spec.flows.length ? new Map(documentViews.map((v) => [v.id, titleLabel("view", v.title)])) : undefined
+  const refLabel = (id: string) => {
+    const e = seen.get(id)
+    return viewNames?.get(id) ?? (e ? elementRef(e).label : id)
   }
 
   // なくした部品の項目は、上でエラーにしたので「スキーマにない項目」の注意を重ねない
@@ -3293,8 +3351,24 @@ export function validate(raw: unknown): Validation {
     const ps = new Set(f.participants)
     f.participants.forEach((p, j) => need(comps.has(p), `flows.${i}.participants.${j}`, noComp(p, "participants")))
     f.steps.forEach((s, j) => {
-      need(!!s.label.trim(), `flows.${i}.steps.${j}.label`, "手順の名前を短く書いてください")
-      need(!!s.say.trim() && s.say.trim() !== s.label.trim(), `flows.${i}.steps.${j}.say`, `${f.id} の手順${j + 1} に、名前だけでは分からない目的や結果を say で説明してください`)
+      const path = `flows.${i}.steps.${j}`
+      // 処理の名前だけで対象がない場合と、補足を読むよう促すだけの行を止める。HTTP ステータスなど短くても意味のある値は残す。
+      const label = stepText(s.label)
+      need(
+        !!label && !/[\r\n]/.test(s.label) && !/^(?:TODO|TBD|(?:処理|実行|送信|受信|確認)(?:する)?|(?:詳細は)?(?:注釈|吹き出し|補足)(?:を参照|参照|を見る))$/i.test(label),
+        `${path}.label`,
+        "図と表だけで読めるよう、label に対象と操作・結果を改行せず1行で短く書いてください（例「写真を送信」「送信用 URL を発行」）。分岐条件は when に書きます",
+      )
+      if (s.when !== undefined)
+        need(
+          !!s.when.trim() && s.when === s.when.trim() && !/[\r\n]/.test(s.when),
+          `${path}.when`,
+          "when の前後の空白を取り、分岐条件を1行で書いてください。分岐しない手順では省いてください",
+        )
+      if (s.say !== undefined) {
+        const note = stepText(plainMarkdown(s.say, refLabel))
+        need(!!note && note !== label, `${path}.say`, "空の say や label の繰り返しは省いてください。理由や例外を補足するときだけ say を書きます")
+      }
       for (const [end, id] of [
         ["from", s.from],
         ["to", s.to],

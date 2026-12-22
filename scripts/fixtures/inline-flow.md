@@ -11,10 +11,10 @@
   ],
   "flows": [
     {"id": "F-1", "title": "投稿の確定から一覧への反映", "participants": ["api", "photos", "posts-db", "events", "feed-db"], "steps": [
-      {"from": "api", "to": "photos", "label": "画像を保存する", "say": "投稿から参照する写真の保存先を確定します。"},
-      {"from": "api", "to": "posts-db", "label": "本文と写真の参照を確定する", "must": true, "say": "本文と変更の記録を同じ書き込みで確定し、送り損ねても後で拾えるようにします。"},
-      {"from": "api", "to": "events", "label": "投稿IDと版を送る", "say": "配信先が更新の順序を判断できるようにします。", "type": "async"},
-      {"from": "events", "to": "feed-db", "label": "古い版を捨てて反映する", "say": "遅れて届いた通知で新しい投稿が上書きされるのを防ぎます。"}
+      {"from": "api", "to": "photos", "label": "画像を保存する"},
+      {"from": "api", "to": "posts-db", "label": "本文と写真の参照を確定する", "must": true},
+      {"from": "api", "to": "events", "label": "投稿IDと版を送る", "type": "async"},
+      {"from": "events", "to": "feed-db", "label": "古い版を捨てて反映する"}
     ]}
   ]
 }

@@ -1,4 +1,5 @@
 import { land } from "./land"
+import { leaveOverlays } from "./overlay"
 import { revealRef } from "./select"
 import { isOurPlace, pageUrl, placeTop, pushPlace, readerUrl, renderedRef, readingTop, recallSpot, rememberSpot, restorePlace, urlPage, watchPlaces } from "./nav"
 import { findHeading, jumpToHeading } from "./doc"
@@ -152,6 +153,7 @@ function UIProvider({ reader, children, restoreDocument }: { reader?: string; ch
   /** ページを替える。履歴を積めたらブラウザの「戻る」で、積めない枠ではメモリの記録と「←」のボタンで戻る */
   const openPage = useCallback(
     (to: string, hash?: string, drill?: string) => {
+      leaveOverlays()
       if (reader) {
         if (drill && document.querySelector(`main [data-drill="${CSS.escape(drill)}"]`)) return landDrill(drill)
         return location.assign(readerUrl(reader, to, hash ?? drill))
@@ -183,6 +185,7 @@ function UIProvider({ reader, children, restoreDocument }: { reader?: string; ch
   // 押して移るときは、飛ぶ前の位置を履歴に残し、URL の # を移った先の ID にする。今のページになければ、その要素を置いたページへ移ってから着く
   const go = useCallback(
     (id: string) => {
+      leaveOverlays()
       if (renderedRef(id) || revealRef(id)) pushPlace(id)
       else {
         const at = now.current.model.placements.get(id)

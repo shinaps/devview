@@ -1,13 +1,14 @@
 import type { ChangeKind, ClassModel, ModelBox, ModelMember, ModelRelation, View } from "@shinaps/devview-schema"
 import { Boxes } from "lucide-react"
 import { useState, type ReactNode } from "react"
-import { Change, panelClass, RowId, STRUCK } from "../components/parts"
+import { Change, panelClass, STRUCK } from "../components/parts"
 import { Prose } from "../components/Markdown"
 import { LayoutProgress, thumbnailCache, useFitLayout, ZoomPane } from "../components/ZoomPane"
 import { BOX_TONE, endMark, layoutGraph, LINE_TONE, measureText, orphanFreeWidth, type EndMark, type GEdge, type GGroup, type GLaid, type GNode } from "../lib/boxGraph"
 import { FONT, rem, textWidth, useFontsVersion } from "../lib/measure"
 import { roundedPath } from "../lib/path"
 import { crossings, readCost } from "../lib/fit"
+import { diagramText } from "../lib/model"
 import { useSpecData } from "../lib/store"
 import { useZoomFrameHeight } from "../lib/overlay"
 import { cn } from "../lib/utils"
@@ -22,17 +23,16 @@ export const DIAGRAM_ICON = { model: Boxes }
  */
 export function BoxDiagram({ id }: { id: string }) {
   const { model } = useSpecData()
-  const title = model.refs.get(id)?.title
+  const title = model.refs.get(id)!.label
   return (
     <div data-ref={id} className="mb-5">
       <ClassDiagram
         m={model.spec.models.find((x) => x.id === id)!}
         head={
-          // 見出しは手順図などほかの部品と同じ形(種類のアイコン・ID・題)にし、枠の内側の一番上の行に置く(同じ行の右端に図の操作のボタン)。長い題は折り返す
+          // 見出しは手順図などほかの部品と同じ形(種類のアイコン・題)にし、枠の内側の一番上の行に置く(同じ行の右端に図の操作のボタン)。長い題は折り返す
           <div data-diagram-head className="flex min-h-7 items-center gap-2.5 text-sm">
             <Boxes strokeWidth={1.75} aria-hidden="true" className="size-4 flex-none text-faint" />
-            <RowId className="flex-none whitespace-nowrap">{id}</RowId>
-            {title && <span className="min-w-0 font-medium">{title}</span>}
+            <span className="min-w-0 font-medium">{title}</span>
           </div>
         }
       />
@@ -442,11 +442,13 @@ function ClassBox({ b, w, descH, marks }: { b: ModelBox; w: number; descH: numbe
  * 集約ルートと、in でそれを指す箱は、集約の境界の囲みに入れる。継承と実装は親を上(縦に流すとき)・左(横に流すとき)に置く
  */
 function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
-  const views = useSpecData().model.spec.views
+  const { model } = useSpecData()
+  const views = model.spec.views
+  const descriptions = m.boxes.map((b) => b.desc && diagramText(model, b.desc))
   const build = (): Graph => {
-    const plain = (t: string) => t.replace(/\[\[([^\]]+)\]\]/g, "$1 ")
     const roots = new Set(m.boxes.filter((b) => b.kind === "aggregate").map((b) => b.id))
-    const nodes = m.boxes.map((b) => {
+    const nodes = m.boxes.map((b, i) => {
+      const desc = descriptions[i] ?? ""
       const k = BOX_KIND[b.kind]
       const renamed = b.change === "modified" && b.before?.name && b.before.name !== (b.name ?? b.id) ? textWidth(b.before.name, FONT.sm, 400) + GAP : 0
       const was = kindBefore(b)
@@ -456,13 +458,13 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
         (s) => textWidth(segText(s), FONT.sm, 500, true) + PX * 2 + rem(0.5),
       )
       // 測った幅と描いた幅のわずかな差で最後の1字だけ次の行に落ちないよう、少し余らせる
-      const descW = b.desc ? Math.min(DESC_MAX, textWidth(plain(b.desc), FONT.fine, 400) + 4) + PX * 2 + 2 : 0
+      const descW = b.desc ? Math.min(DESC_MAX, textWidth(desc, FONT.fine, 400) + 4) + PX * 2 + 2 : 0
       // 添付した図の印は箱の中の最後の区画に置く(箱の外の下に置くと、下へ出る線が印の行の下端から始まり、箱から離れて見える)
       const marks = (b.attach ?? []).map((id) => ({ id, title: viewTitle(views, id) }))
       const marksW = marks.length ? marks.reduce((s, x) => s + attachWidth(x.title) + rem(0.25), 0) + PX * 2 : 0
       const w0 = Math.ceil(Math.max(rem(9), head, descW, marksW, ...rows))
-      const w = b.desc ? orphanFreeWidth(plain(b.desc), w0 - 2 - PX * 2, DESC, DESC_MAX * 1.5) + 2 + PX * 2 : w0
-      const descH = b.desc ? measureText(plain(b.desc), w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
+      const w = b.desc ? orphanFreeWidth(desc, w0 - 2 - PX * 2, DESC, DESC_MAX * 1.5) + 2 + PX * 2 : w0
+      const descH = b.desc ? measureText(desc, w - 2 - PX * 2, DESC) + DESC_PB * 2 : 0
       const comps = (b.attrs.length ? b.attrs.length * ROW_H + COMP_PY * 2 + 1 : 0) + (b.methods.length ? b.methods.length * ROW_H + COMP_PY * 2 + 1 : 0)
       const h = Math.ceil(headH(b) + 1 + descH + comps + (marks.length ? ATTACH_ROW + 1 : 0) + 2)
       const group = roots.has(b.id) ? b.id : b.in && roots.has(b.in) ? b.in : undefined
@@ -508,5 +510,5 @@ function ClassDiagram({ m, head }: { m: ClassModel; head?: ReactNode }) {
     })
     return { nodes, groups, edges }
   }
-  return <GraphView label="クラス図" keyText={JSON.stringify(m)} build={build} head={head} />
+  return <GraphView label="クラス図" keyText={JSON.stringify([m, descriptions])} build={build} head={head} />
 }

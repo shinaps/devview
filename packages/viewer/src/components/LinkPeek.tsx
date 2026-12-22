@@ -13,7 +13,9 @@ export type LinkTarget = { page: string; hash?: string }
  * (違う順で決めると、吹き出しに出たものと押して着く所が食い違う)
  */
 export function samePageTarget(model: { placements: Map<string, string> }, target: string): { element: string } | { heading: HTMLElement } | undefined {
-  if (document.querySelector(`main [data-ref="${CSS.escape(target)}"]`) || (model.placements.has(target) && !findHeading(target))) return { element: target }
+  // 表だけのときも送信元・送信先は図を開いて移れる。リンクのプレビューでは図を開かない。
+  const id = CSS.escape(target)
+  if (document.querySelector(`main :is([data-ref="${id}"],[data-diagram-ref="${id}"])`) || (model.placements.has(target) && !findHeading(target))) return { element: target }
   const h = findHeading(target)
   return h ? { heading: h } : undefined
 }

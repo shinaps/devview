@@ -157,7 +157,15 @@ export async function checkInlineFlow({ browser, base, dir, root, failures, unti
     await page.keyboard.press("Escape")
     // 大きく見る
     await part.locator("[data-expand]").first().click()
-    if (!(await until(async () => (await nodes(page.locator("[data-overlay]")).count()) === 5, 8000))) fail("その場の手順図を大きく見る画面で開けない")
+    const overlay = page.locator("[data-overlay]")
+    if (!(await until(async () => (await nodes(overlay).count()) === 5, 8000))) fail("その場の手順図を大きく見る画面で開けない")
+    else {
+      // 補足が一つもない図でも、要点を選べば対応する手順だけが光る。
+      await overlay.locator("[data-progress] button").nth(1).click({ timeout: 3000 })
+      const active = overlay.locator("[data-step][data-on]").filter({ hasText: "本文と写真の参照を確定する" })
+      if (!(await until(async () => (await active.count()) === 1, 3000)) || (await overlay.locator("[data-bubble]").count()))
+        fail("注釈を省いた手順図で、要点の強調がないか、空の吹き出しが出る")
+    }
     await page.keyboard.press("Escape")
   }
   if (errors.length) fail(`その場の手順図を描く間にエラー: ${errors.join(" | ")}`)

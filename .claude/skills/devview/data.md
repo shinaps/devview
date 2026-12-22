@@ -1,5 +1,7 @@
 # データの書き方
 
+参照用の `id` は文書内で一意にし、対象が分かる短い名前を付ける。見出しや本文に管理用の連番を付けない。Issue 番号など読み手が実際に照合する識別子は残す。
+
 データの各セクションと項目は `data-sections.md`(スキーマから生成)で引く。
 
 部品を使うときだけ書く。書くのは、文書で見せる要素と、それを描くのに要る最小限(構成図のコンポーネントやつながりなど)だけ。
@@ -51,13 +53,14 @@
 ### ストーリーと手順図
 
 - ストーリーは利用者から見た価値の単位。受け入れ条件は確かめられる文で書く。
-- 目的は本文、受け入れ条件はチェックリスト。既存のストーリーを参照するときは `story` を使う。再生すると図の線のそばに `say` が吹き出しで出るので、戻りや分岐も含む全手順で、何が起きて、なぜそうするのかを `say` に1〜2文で語るように書く。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。コンポーネントの中の処理は `from` と `to` に同じコンポーネントを書く(箱の自分への矢印で描く)。
+- 目的は本文、受け入れ条件はチェックリスト。既存のストーリーを参照するときは `story` を使う。図だけで流れが分かるよう、`label` に対象と操作・結果を1行で書く。`when` は前後に空白を入れず、同じ分岐には同じ条件名を使う。`say` は省略可。理由や例外を補うときだけ短く添える。返り値が大事なときだけ `type: "return"`、非同期は `type: "async"`(つながりにも `async: true`)。コンポーネントの中の処理は `from` と `to` に同じコンポーネントを書く(箱の中に番号と処理名を表示)。
+- 分岐の先で返す内容が違うなら、応答まで同じ `when` を付ける。例として、期限内なら写真を登録して完了を通知し、期限切れなら写真を削除して HTTP 410 を返す。条件のない次の手順は、終了しなかった枝が合流して行う処理に使う。
   データの JSON を作らない文書でも、`` ```devview `` の囲みに `{ "components": [...], "flows": [...] }` を書けば同じ手順図になるので、処理の流れを状態遷移図で代用しない。
 
 ### 段階に添付する図
 
-- 段階ごとに図が移り変わるとき(例: デプロイの段階ごとの ER図)は、`views[]` に段階の図を `V-n` で書き、手順(`steps`)やコンポーネントに `attach: "V-1"`(複数なら配列)で添付する。図の中身は、その段階のテーブルを `tables` に直接(変わる列に `change`・`before`)、構成なら `zones`・`components`・`connections`、データの要素を見せるだけなら `ids` に ID を並べる。
-- 添付した所に図の印が付き、押すと全画面で開いて、同じ手順図のほかの段階の図へ前 / 次で移れる。表の行やタイムラインの行に段階を添えるなら、セルや行に `[[V-1]]` と書く。
+- 段階ごとに図が移り変わるとき(例: デプロイの段階ごとの ER図)は、`views[]` に段階の図を書き、手順(`steps`)やコンポーネントに `attach: "before-migration"`(複数なら配列)で添付する。図の中身は、その段階のテーブルを `tables` に直接(変わる列に `change`・`before`)、構成なら `zones`・`components`・`connections`、データの要素を見せるだけなら `ids` に ID を並べる。
+- 添付した所に図の印が付き、押すと全画面で開いて、同じ手順図のほかの段階の図へ前 / 次で移れる。表の行やタイムラインの行に段階を添えるなら、セルや行に `[[before-migration]]` と書く。
 
 
 ### ひな形
@@ -72,12 +75,12 @@
     { "id": "photos", "name": "PHOTOS", "kind": "storage", "tech": "R2", "zone": "cf", "change": "new", "desc": "写真の原本を置く。" }
   ],
   "connections": [{ "from": "web", "to": "server", "label": "API呼出" }, { "from": "web", "to": "photos", "label": "PUT" }],
-  "flows": [{ "id": "F-1", "title": "アップロード", "participants": ["web", "server", "photos"], "steps": [
-    { "from": "web", "to": "server", "label": "URL発行", "say": "送信先を決めるために署名付き URL を依頼します。" },
-    { "from": "server", "to": "web", "label": "URL", "say": "画面が保存先に直接送れるよう、署名した URL を返します。", "type": "return" },
-    { "from": "web", "to": "photos", "label": "PUT", "must": true, "say": "画面はもらった URL に写真を直接送ります。Worker を通らないので、大きさの上限にかかりません。" }
+  "flows": [{ "id": "upload-photo", "title": "アップロード", "participants": ["web", "server", "photos"], "steps": [
+    { "from": "web", "to": "server", "label": "送信用 URL を依頼" },
+    { "from": "server", "to": "web", "label": "署名付き URL を返す", "type": "return" },
+    { "from": "web", "to": "photos", "label": "写真を直接送信", "must": true, "say": "Worker のリクエストサイズ上限を避けるためです。" }
   ] }],
-  "endpoints": [{ "id": "E-1", "method": "POST", "path": "/photos/upload-url", "component": "server", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない",
+  "endpoints": [{ "id": "issue-upload-url", "method": "POST", "path": "/photos/upload-url", "component": "server", "summary": "署名付きURLを返す。", "auth": "セッション", "cache": "しない",
     "calls": [{ "from": "web", "to": "server", "label": "POST /photos/upload-url" }, { "to": "photos", "label": "署名付きURLを作る" }], "change": "new",
     "requestExample": { "size": 245760 },
     "request": [{ "name": "size", "type": "number", "required": true, "desc": "バイト数。" }],

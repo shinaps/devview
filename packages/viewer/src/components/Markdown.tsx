@@ -1,6 +1,7 @@
 import { ArrowUpRight, CircleAlert, FileText, Info, Lightbulb, TriangleAlert, type LucideIcon } from "lucide-react"
 import {
-  INLINE_MATH_SOURCE,
+  INLINE_MARKDOWN,
+  plainMarkdown,
   isInlineMath,
   renderMath,
   cellImage,
@@ -22,13 +23,14 @@ import { CellImage, DocImage } from "./DocImage"
 import { MATH_CLASS } from "../doc/figures/MathBlock"
 import { useSpecData, useUI } from "../lib/store"
 import { focusHeading, jumpToHeading } from "../lib/doc"
+import { leaveOverlays } from "../lib/overlay"
 import { partURL } from "../guide/links"
 import { pageUrl } from "../lib/nav"
 import { linkIcon } from "../lib/linkIcons"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { samePageTarget } from "./LinkPeek"
 import { PeekTrigger } from "./ViewModal"
-import { inlineIdOnly, RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
+import { RefChip, TASK_STATUS, TaskPill, type TaskStatus } from "./parts"
 
 /**
  * 文書の地の文を描く、小さな Markdown。エージェントが書いた文をそのまま HTML にしないよう、要る書き方だけを React で組む。
@@ -324,14 +326,6 @@ function blocks(paras: Para[], o: InlineOpts = {}): ReactNode[] {
   })
 }
 
-/** 行の中の書き方。長い一致から順に試し、合わないところは文字のまま出す */
-// コードは CommonMark と同じく、同じ数のバッククォートで囲む(`` ```diff `` のように、中にバッククォートを含められる)
-// 最後の選択肢は [[ ]] で囲まない要素の ID(データの文だけでチップにする)。前後が英数字・-・_ なら語の一部(「COVID-19」など)なので取らない
-// 最後の組は文の中の数式 $…$(値段の $ と取り違えない決まりは schema の INLINE_MATH_SOURCE)。コードの組が先に当たるので、`$x$` はコードのまま
-const INLINE = new RegExp(
-  String.raw`(\`+)(.+?)(?<!\`)\1(?!\`)|\*\*([^*]+)\*\*|\[\[([^\]]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w-])([A-Z]+-\d+)(?![\w-])|` + INLINE_MATH_SOURCE,
-  "g",
-)
 const OPEN = /[(（[［「『【〔〈《]+$/
 const CLOSE = /^[)）\]］」』】〕〉》、。，．,.!！?？:：;；]+/
 // チップの前の1文字。閉じ括弧・句読点・空白の後ろはもともと改行してよい所なので取らない
@@ -340,7 +334,7 @@ const LEAD = /[^\s)）\]］」』】〕〉》、。，．,.!！?？:：;；]$/
 function inline(text: string, opts: InlineOpts = {}): ReactNode {
   const out: ReactNode[] = []
   let at = 0
-  for (const m of text.matchAll(INLINE)) {
+  for (const m of text.matchAll(INLINE_MARKDOWN)) {
     if (m.index > at) out.push(text.slice(at, m.index))
     const [all, , rawCode, strong, bracketed, label, href, bare, tex] = m
     const ref = bracketed ?? (bare && opts.ids?.has(bare) ? bare : undefined)
@@ -451,9 +445,10 @@ function DocLink({ href, children, cell }: { href: string; children: ReactNode; 
     e?.preventDefault()
     if ("element" in t) go(t.element)
     else {
+      leaveOverlays()
       jumpToHeading(t.heading)
-      // Enter で押したとき(detail が 0)は、着いた見出しへフォーカスを移す
-      if (e?.detail === 0) focusHeading(t.heading)
+      // 拡大図を閉じる際に元のボタンにフォーカスが戻るので、Enter の移動先はその後に確定する。
+      if (e?.detail === 0) requestAnimationFrame(() => focusHeading(t.heading))
     }
   }
   return (
@@ -663,16 +658,6 @@ function InlineRef({ id, cell }: { id: string; cell?: boolean }) {
   )
 }
 
-/** セルの Markdown から、画面に出る文字だけを取り出す(列の幅を測るため。チップは label で、画面に出る名前に置き換えて数える) */
-const plain = (md: string, label: (id: string) => string) =>
-  md
-    .replace(/(`+)(.+?)\1/g, "$2")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/\[\[([^\]]+)\]\]/g, (_, id: string) => label(id))
-    // [[ ]] のない ID も、実在すればチップで出る(label は実在しなければ ID のまま返す)
-    .replace(/(?<![\w-])([A-Z]+-\d+)(?![\w-])/g, (_, id: string) => label(id))
-    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
-
 /** 数・金額だけのセル(「約 2,100万円」「1.8s」「12%」など)。こうしたセルだけの列は右に揃え、桁を縦に読ませる */
 const NUM = /^(約|〜|~|≈|±)?\s*[+\-−]?[¥$€£]?\s*\d[\d,]*(\.\d+)?\s*(万|億|千|百万)?\s*(円|ドル|%|％|ms|s|秒|分|時間|日|件|人|個|回|倍|[KMGT]i?B)?$/
 const EMPTY = /^[-—–ー]?$/
@@ -701,7 +686,7 @@ function columnFit(all: string[], body: string[], label: (id: string) => string,
       max = Math.max(max, w)
       return [Math.min(w, IMAGE_MIN)]
     }
-    const t = plain(c, label).trim()
+    const t = plainMarkdown(c, label).trim()
     const weight = i === 0 ? 500 : 400
     const whole = textWidth(t, FONT.sm, weight)
     max = Math.max(max, whole)
@@ -715,7 +700,7 @@ function columnFit(all: string[], body: string[], label: (id: string) => string,
       .map((w) => Math.min(UNBREAKABLE, textWidth(w, FONT.sm, weight)))
     return [...rest, ...codes, ...idents]
   })
-  const cells = body.map((c) => plain(c, label).trim()).filter((c) => !EMPTY.test(c))
+  const cells = body.map((c) => plainMarkdown(c, label).trim()).filter((c) => !EMPTY.test(c))
   // セルの左右の余白(px-3)と、測った幅と描いた幅のわずかな差の分を足す
   const pad = rem(1.5) + 2
   const num = cells.length > 0 && cells.every((c) => NUM.test(c))
@@ -725,7 +710,7 @@ function columnFit(all: string[], body: string[], label: (id: string) => string,
   // 記号だけの列(○×表)は中央にそろえる(列の見出しの下に記号が縦に並び、列ごとに読める)
   const mark = body.length > 0 && body.every((c) => Object.hasOwn(MARKS, c.trim()))
   // 画像だけの列(空のセルは数えない)。画像は列の中央に置き、同じ行の画像どうしは縦の中央で揃える
-  const image = cells.length > 0 && body.every((c) => EMPTY.test(plain(c, label).trim()) || !!cellImage(c))
+  const image = cells.length > 0 && body.every((c) => EMPTY.test(plainMarkdown(c, label).trim()) || !!cellImage(c))
   return { min, max: Math.max(min, Math.ceil(max) + pad + (num ? rem(1) : rem(0.375))), num, mark, image }
 }
 
@@ -738,12 +723,10 @@ function MdTable({ rows, align = [], o }: { rows: string[][]; align?: TableAlign
   const fonts = useFontsVersion()
   const [head, ...body] = rows
   const cols = useMemo(() => {
-    // チップは ID ではなく、出る名前(とアイコンの分の空白)で測る。題を出さないチップは ID のまま
+    // チップは画面に出る名前とアイコンの幅で測る。
     const label = (id: string) => {
       const r = model.refs.get(id.trim())
-      // 図(V-n)のチップは ID ではなく図の題を出すので、題で測る(ID で測ると列が細く配られ、チップが隣の列にはみ出す)
-      if (r?.kind === "view") return `__${r.title ?? id}`
-      return r && !inlineIdOnly(r) ? `__${r.label}` : id
+      return r ? `__${r.label}` : id
     }
     const imageWidth = (path: string) => model.images[path]?.w ?? 0
     const fit = head.map((_, k) =>

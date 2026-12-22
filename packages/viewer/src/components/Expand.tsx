@@ -5,7 +5,7 @@ import { FigureActions } from "@/components/CaptureButtons"
 import { NoTools, ToolsProvider } from "@/components/PartTools"
 import { ButtonGroup } from "@/components/ui/button-group"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { IntentCtx, OrientCtx, OrientKeyCtx, OverlayCtx, type OpenIntent, type Orient } from "@/lib/overlay"
+import { IntentCtx, onLeaveOverlays, OrientCtx, OrientKeyCtx, OverlayCtx, type OpenIntent, type Orient } from "@/lib/overlay"
 import { storage } from "@/lib/storage"
 import { cn } from "@/lib/utils"
 
@@ -42,12 +42,22 @@ export function ExpandOverlay({
   part?: () => HTMLElement | null
   children: ReactNode
 }) {
+  const leaving = useRef(false)
+  useLayoutEffect(() => {
+    if (!open) return
+    leaving.current = false
+    return onLeaveOverlays(() => {
+      leaving.current = true
+    })
+  }, [open])
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
       <DialogContent
         // 閉じたら、開いた大きく見るボタンへフォーカスを戻す。ボタンはダイアログの Trigger ではない(図の枠の中の行に置く)ので、戻す先を自分で渡す
         // 縮図がそれ自体で開くボタンのとき(大きく見るボタンは Tab で止まらない)は、開く前にフォーカスのあった所(押した縮図)へ戻す
         finalFocus={() => {
+          // 本文へのリンクで閉じるときは、移動先から元のボタンにフォーカスを奪い返さない。
+          if (leaving.current) return false
           const btn = part && [...(part()?.querySelectorAll<HTMLElement>("[data-expand]") ?? [])].find((b) => b.closest("[data-figure-part]") === part())
           return (btn && btn.tabIndex >= 0 && btn) || true
         }}

@@ -1,4 +1,4 @@
-import { useContext } from "react"
+import { useContext, useEffect, useRef } from "react"
 import { ExpandCtx } from "@/lib/overlay"
 import { Button } from "@/components/ui/button"
 import { DiagramTable } from "./DiagramTable"
@@ -7,15 +7,31 @@ import { flowScenes, stepNumber, type Flow } from "@shinaps/devview-schema"
 import { NoTools, PartTools } from "@/components/PartTools"
 import { Play, Workflow } from "lucide-react"
 import { FlowSteps } from "../components/FlowSteps"
+import { Pill, STRUCK } from "../components/parts"
+import { stepParts } from "../lib/flowPlayback"
+import { cn } from "../lib/utils"
+
+const STEP_EVENT = "devview:step"
+export const selectStep = (card: Element, scene: number) => card.dispatchEvent(new CustomEvent(STEP_EVENT, { detail: scene }))
 
 /** 手順図の見出しと図 */
 export function FlowBlock({ flow }: { flow: Flow }) {
   const { model } = useSpecData()
   const open = useContext(ExpandCtx)
-  const { nums, par } = flowScenes(flow.steps)
-  const name = (id: string) => model.components.get(id)?.name ?? id
+  // 表だけを表示中も、検索で選んだ手順をここから拡大できる。同じ図が複数あれば検索の移動先だけが受ける。
+  const card = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = card.current
+    if (!open || !el) return
+    const onStep = (e: Event) => open({ flow: flow.id, scene: (e as CustomEvent<number>).detail })
+    el.addEventListener(STEP_EVENT, onStep)
+    return () => el.removeEventListener(STEP_EVENT, onStep)
+  }, [open, flow.id])
+  const { nums } = flowScenes(flow.steps)
+  // 参加者のうち実際に手順に登場する箱だけを、表から図に戻れる参照先にする。
+  const name = (id: string) => <span data-diagram-ref={id}>{model.components.get(id)?.name ?? id}</span>
   return (
-    <section data-ref={flow.id}>
+    <section ref={card} data-flow-block data-ref={flow.id}>
       <DiagramTable
         header={(controls) => (
           <div className="mb-3 flex flex-wrap items-center gap-2.5 text-sm">
@@ -45,7 +61,21 @@ export function FlowBlock({ flow }: { flow: Flow }) {
           { label: "#", cell: (_, i) => stepNumber(nums[i]) },
           { label: "送信元", cell: (s) => name(s.from) },
           { label: "送信先", cell: (s) => name(s.to) },
-          { label: "処理", cell: (s, i) => [par[i] ? "並列" : s.when, s.timer, s.label, s.end ? "終了" : ""].filter(Boolean).join(" ・ ") },
+          {
+            label: "処理",
+            cell: (s) => {
+              const { prefix, action } = stepParts(s)
+              return (
+                <>
+                  <span className={cn(s.must && "font-semibold", s.change === "removed" && STRUCK)}>
+                    {prefix && <span className="font-semibold">{prefix}</span>}
+                    {action}
+                  </span>
+                  {s.change && <Pill change={s.change} className="ml-1.5" />}
+                </>
+              )
+            },
+          },
         ]}
         diagram={(i) => (
           <NoTools>

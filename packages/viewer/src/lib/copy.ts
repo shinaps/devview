@@ -46,7 +46,7 @@ export function copyTarget(model: Model, key: string): CopyTarget | undefined {
 
   const ref = model.refs.get(key)
   if (!ref) return
-  const name = KIND[ref.kind].titled ? `${ref.label} ${ref.title ?? ""}`.trim() : ref.label
+  const name = ref.label
   const change = model.components.get(key)?.change ?? model.endpoints.get(key)?.change ?? model.tables.get(key)?.change
   const desc = model.components.get(key)?.desc || model.endpoints.get(key)?.summary || model.stories.get(key)?.why
   const ep = model.endpoints.get(key)
